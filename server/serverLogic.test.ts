@@ -1,0 +1,108 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { buildSdkParts, normalizeTriageResult } from './gemini.ts';
+import { TicketStore } from './store.ts';
+import { AdminAuthManager } from './adminAuth.ts';
+
+test('buildSdkParts converts snake_case inline_data to SDK inlineData and filters bad MIME types', () => {
+  const parts = buildSdkParts({
+    parts: [
+      { text: 'Analyze pothole' },
+      { inline_data: { mime_type: 'image/jpeg', data: 'abc123' } },
+      { inline_data: { mime_type: 'image/svg+xml', data: 'should_ignore' } },
+    ],
+    city: 'Delhi',
+    ward: 'Ward 4',
+    lat: 28.61,
+    lng: 77.21,
+  });
+
+  assert.equal(parts.length, 2);
+  assert.deepEqual(parts[0], { text: 'Analyze pothole' });
+  assert.deepEqual(parts[1], { inlineData: { mimeType: 'image/jpeg', data: 'abc123' } });
+});
+
+test('normalizeTriageResult clamps severity, confidence, and validates category/tier', () => {
+  const res = normalizeTriageResult({
+    is_valid_civic_issue: true,
+    category: 'electrical',
+    sub_category: 'Sparking Feeder',
+    severity: 140,
+    confidence: -5,
+    estimated_cost_inr: 25000,
+    affected_people_estimate: 500,
+    safety_risks: ['Electrocution risk'],
+    resources: ['Lineman crew'],
+    linked_hazards: ['Tilted pole'],
+  });
+
+  assert.equal(res.category, 'Electrical');
+  assert.equal(res.severity, 100);
+  assert.equal(res.tier, 'CRITICAL');
+  assert.equal(res.confidence, 1);
+  assert.equal(res.estimated_cost_inr, 25000);
+});
+
+test('TicketStore validates IDs and coordinates and sorts newest first', () => {
+  const store = new TicketStore();
+  assert.equal(store.upsert({ id: '../bad', lat: 28, lng: 77 }), null);
+  assert.equal(store.upsert({ id: 'CP-1', lat: 200, lng: 77 }), null);
+
+  const t1 = store.upsert({
+    id: 'CP-1',
+    cat: 'Road',
+    sub: 'Pothole',
+    ward: 'Sector 1',
+    city: 'City A',
+    sev: 88,
+    lat: 28.61,
+    lng: 77.21,
+    createdAt: 1000,
+  });
+  const t2 = store.upsert({
+    id: 'CP-2',
+    cat: 'Drainage',
+    sub: 'Flooding',
+    ward: 'Sector 2',
+    city: 'City A',
+    sev: 75,
+    lat: 28.62,
+    lng: 77.22,
+    createdAt: 2000,
+  });
+
+  assert.ok(t1 && t2);
+  const list = store.list();
+  assert.equal(list.length, 2);
+  assert.equal(list[0].id, 'CP-2');
+});
+
+test('AdminAuthManager supports first-run claim, scrypt login, Bearer verification, and logout', () => {
+  const prevPass = process.env.ADMIN_PASSPHRASE;
+  delete process.env.ADMIN_PASSPHRASE;
+  try {
+    const auth = new AdminAuthManager();
+    assert.equal(auth.getStatus().mode, 'unclaimed');
+
+    const badClaim = auth.claimFirstRunAdmin('admin@city.gov', 'short');
+    assert.equal(badClaim.ok, false);
+
+    const claim = auth.claimFirstRunAdmin('admin@city.gov', 'SecurePassphrase123!');
+    assert.equal(claim.ok, true);
+    if (!claim.ok) return;
+
+    assert.equal(auth.getStatus().mode, 'claimed');
+    assert.equal(auth.verifyBearerToken(`Bearer ${claim.token}`)?.email, 'admin@city.gov');
+
+    const wrongLogin = auth.login('admin@city.gov', 'WrongPassphrase');
+    assert.equal(wrongLogin.ok, false);
+
+    const goodLogin = auth.login('admin@city.gov', 'SecurePassphrase123!');
+    assert.equal(goodLogin.ok, true);
+
+    auth.revokeToken(`Bearer ${claim.token}`);
+    assert.equal(auth.verifyBearerToken(`Bearer ${claim.token}`), null);
+  } finally {
+    if (prevPass !== undefined) process.env.ADMIN_PASSPHRASE = prevPass;
+  }
+});

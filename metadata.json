@@ -1,0 +1,6 @@
+{
+  "name": "CivicPulse AI",
+  "description": "Multimodal Civic Triage & Municipal Escalation Engine — turn a photo or voice report into structured Gemini AI hazard analysis and municipal dispatch.",
+  "requestFramePermissions": ["geolocation", "microphone", "camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

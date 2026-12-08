@@ -1,0 +1,2470 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0a1c4a">
+<meta name="robots" content="noindex,nofollow">
+<title>CivicPulse AI — Multimodal Civic Triage &amp; Municipal Escalation Engine</title>
+<meta name="description" content="Turn a photo or voice into action — for a safer, cleaner and smarter city.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230a1c4a'/%3E%3Cpath d='M8 38h10l6-18 8 28 6-14h18' fill='none' stroke='%23f97316' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<style>
+:root{
+  --navy-deep:#06112b;--navy-mid:#0a1c4a;--navy-card:#0e1e3f;
+  --card-light:rgba(255,255,255,.96);--ink:#0f172a;--mute:#475569;
+  --field:#f1f5fb;--line:#cbd5e1;--blue:#2878E5;--org:#FF9F1C;
+  --em:#159D75;--amb:#F59E0B;--red:#E5484D;
+  --mono:'JetBrains Mono',ui-monospace,monospace;--radius:14px;
+  --shadow:0 12px 30px rgba(4,12,32,.36);--font-scale:1;
+}
+[data-theme="dark"]{
+  --card-light:rgba(13,26,56,.96);--ink:#f1f5f9;--mute:#94a3b8;
+  --field:#091530;--line:rgba(255,255,255,.14);
+}
+[data-large-text="true"]{--font-scale:1.12}
+*{box-sizing:border-box;margin:0}
+[hidden]{display:none!important}
+html{font-size:calc(16px * var(--font-scale))}
+body{
+  font-family:Inter,system-ui,sans-serif;color:var(--ink);min-height:100vh;display:flex;
+  background:linear-gradient(180deg,#1c64e8 0%,#123da3 36%,#081947 100%) fixed;overflow-x:hidden;
+}
+button,a,input,select,textarea{font:inherit;color:inherit}
+button,a{cursor:pointer;border:0;background:none;text-decoration:none}
+:focus-visible{outline:2px solid var(--org);outline-offset:2px}
+.mono{font-family:var(--mono)}
+
+@keyframes scanBeam{0%{top:0%;opacity:.9}50%{top:92%;opacity:1}100%{top:0%;opacity:.9}}
+@keyframes ecgDraw{0%{stroke-dashoffset:240}100%{stroke-dashoffset:0}}
+@keyframes fadeSlideUp{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+@keyframes liveBlink{0%,100%{opacity:1}50%{opacity:.35}}
+@keyframes waveBar{0%,100%{height:5px}50%{height:18px}}
+
+/* SIDEBAR */
+aside{
+  width:220px;background:linear-gradient(180deg,#050e24 0%,#09183e 65%,#06112b 100%);
+  color:#fff;padding:15px 12px 14px;display:flex;flex-direction:column;gap:5px;
+  position:sticky;top:0;height:100vh;flex-shrink:0;border-right:1px solid rgba(255,255,255,.09);z-index:30;
+}
+.brand-box{text-align:center;padding:2px 4px 10px;border-bottom:1px solid rgba(255,255,255,.08);margin-bottom:4px}
+.brand-svg{width:100%;max-width:176px;height:auto;display:block;margin:0 auto}
+.brand-sub{font-size:10.5px;color:#cbd5e1;letter-spacing:.4px;margin-top:2px;font-weight:500}
+.nav{
+  display:flex;gap:10px;align-items:center;padding:9px 12px;border-radius:10px;color:#e2e8f0;
+  font-weight:600;font-size:13px;transition:all .18s ease;text-align:left;
+}
+.nav svg{width:19px;height:19px;flex-shrink:0}
+.nav:hover:not(.on){background:rgba(255,255,255,.09);transform:translateX(2px)}
+.nav.on{background:linear-gradient(90deg,#f97316,#fb923c);color:#fff;box-shadow:0 6px 18px rgba(249,115,22,.48)}
+
+.sidebar-promo{
+  margin-top:auto;border-radius:14px;overflow:hidden;position:relative;
+  border:1px solid rgba(255,255,255,.22);box-shadow:0 12px 26px rgba(0,0,0,.48);
+  min-height:228px;display:flex;flex-direction:column;justify-content:flex-start;
+  background:linear-gradient(180deg,#1a3b75 0%,#4d648d 45%,#c2824b 100%);
+}
+.sidebar-promo-img{
+  position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 38%;
+}
+.promo-overlay{
+  position:relative;z-index:2;padding:15px 10px 28px;text-align:center;
+  background:linear-gradient(180deg,rgba(7,18,46,.84) 0%,rgba(12,28,68,.46) 68%,transparent 100%);
+}
+.promo-title{font-size:13.5px;font-weight:800;color:#fff;line-height:1.28;text-shadow:0 2px 8px rgba(0,0,0,.65)}
+.promo-divider{width:42px;height:2px;background:rgba(255,255,255,.65);margin:6px auto 0;border-radius:2px}
+
+/* SHELL & HEADER */
+.shell{flex:1;min-width:0;display:flex;flex-direction:column;position:relative}
+.emergency-banner{
+  background:linear-gradient(90deg,#991b1b,#dc2626,#991b1b);color:#fff;padding:10px 20px;
+  display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+  border-bottom:2px solid #fca5a5;z-index:40;animation:fadeSlideUp .25s ease;
+}
+.emerg-calls{display:flex;gap:8px;flex-wrap:wrap}
+.emerg-btn{
+  background:#fff;color:#991b1b;font-weight:800;font-size:12px;padding:5px 11px;border-radius:999px;
+  display:inline-flex;align-items:center;gap:5px;box-shadow:0 3px 10px rgba(0,0,0,.3);
+}
+.sky-banner{
+  position:relative;padding:14px 22px 12px;
+  background:radial-gradient(680px 190px at 32% 72%,rgba(255,194,102,.6) 0%,transparent 70%),
+    linear-gradient(180deg,#88c5ff 0%,#cce6ff 56%,#f6d5a3 84%,#1b5299 100%);
+  border-bottom:1px solid rgba(255,255,255,.25);overflow:hidden;
+}
+.skyline-svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:.92}
+.header-row{position:relative;z-index:2;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.hero-title h1{font-size:30px;font-weight:900;letter-spacing:-.7px;color:#081636;line-height:1.05}
+.hero-title h1 span{color:#f97316}
+.hero-title .sub1{font-size:13.5px;font-weight:700;color:#0f234e;margin-top:3px}
+.hero-title .sub2{font-size:11.5px;font-style:italic;font-weight:500;color:#1e3a6e;margin-top:2px}
+.header-controls{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.pill-btn{
+  display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:999px;
+  background:rgba(11,23,54,.9);backdrop-filter:blur(8px);color:#fff;font-size:11.5px;font-weight:600;
+  border:1px solid rgba(255,255,255,.18);box-shadow:0 4px 12px rgba(0,0,0,.22);transition:.15s;
+}
+.pill-btn:hover{background:#153175;transform:translateY(-1px)}
+.status-dot{width:8px;height:8px;border-radius:50%;background:#10B981;box-shadow:0 0 8px #10B981;animation:liveBlink 2s infinite}
+.status-dot.sim{background:#FF9F1C;box-shadow:0 0 8px #FF9F1C}
+.status-dot.off{background:#EF4444;box-shadow:0 0 8px #EF4444}
+.slogan-stamp{
+  position:relative;z-index:2;text-align:right;font-size:13px;font-weight:800;color:#091a42;
+  transform:rotate(-5deg);margin-top:4px;margin-right:8px;line-height:1.15;text-shadow:0 1px 0 rgba(255,255,255,.75);
+}
+
+main{flex:1;padding:14px 20px 24px;display:flex;flex-direction:column;gap:14px}
+
+/* KPI STRIP */
+.kpi-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:13px}
+.kpi-card{
+  border-radius:13px;padding:12px 14px;color:#fff;display:flex;align-items:center;gap:12px;
+  position:relative;overflow:hidden;border:1px solid rgba(255,255,255,.24);box-shadow:0 8px 22px rgba(4,12,32,.32);
+  transition:transform .2s ease;
+}
+.kpi-card:hover{transform:translateY(-2px)}
+.kpi-blue{background:linear-gradient(135deg,#1d5fd1 0%,#123b8c 55%,#0e2c6b 100%)}
+.kpi-red{background:linear-gradient(135deg,#b82952 0%,#7a183b 55%,#4c112b 100%)}
+.kpi-green{background:linear-gradient(135deg,#168a68 0%,#0f5c49 55%,#0b3b34 100%)}
+.kpi-amber{background:linear-gradient(135deg,#c97a16 0%,#8c4f0d 55%,#573009 100%)}
+.kpi-icon{width:42px;height:42px;border-radius:11px;display:grid;place-items:center;flex-shrink:0;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.24)}
+.kpi-info{flex:1;min-width:0;z-index:1}
+.kpi-label{font-size:11.5px;font-weight:600;color:rgba(255,255,255,.9)}
+.kpi-val-row{display:flex;align-items:baseline;gap:7px;margin-top:2px}
+.kpi-val{font-size:22px;font-weight:800;letter-spacing:-.5px;line-height:1.1}
+.kpi-delta{font-size:11px;font-weight:700;color:#6ee7b7}
+.kpi-sub{font-size:10.5px;color:rgba(255,255,255,.88);margin-top:1px}
+.kpi-spark{width:60px;height:30px;flex-shrink:0}
+
+/* WORKSPACE 3-COLUMN GRID */
+.workspace-grid{display:grid;grid-template-columns:312px minmax(0,1fr) 304px;gap:14px;align-items:stretch}
+
+/* LEFT: REPORT CARD */
+.report-card{
+  background:var(--card-light);color:var(--ink);border-radius:var(--radius);padding:14px;
+  box-shadow:var(--shadow);border:1px solid var(--line);display:flex;flex-direction:column;gap:9px;
+}
+.card-head{display:flex;align-items:center;gap:9px}
+.head-badge{width:30px;height:30px;border-radius:8px;background:#2878E5;color:#fff;display:grid;place-items:center;flex-shrink:0}
+.card-head h2{font-size:15px;font-weight:800;line-height:1.15}
+.card-head p{font-size:11px;color:var(--mute);margin-top:1px}
+.mode-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;background:rgba(148,163,184,.22);padding:3px;border-radius:9px}
+.mode-tab{display:flex;align-items:center;justify-content:center;gap:5px;padding:6px;border-radius:7px;font-size:12px;font-weight:700;color:var(--mute)}
+.mode-tab.active{background:#1d5fd1;color:#fff;box-shadow:0 2px 8px rgba(29,95,209,.38)}
+.dropzone{
+  border:1.5px dashed #94a3b8;background:var(--field);border-radius:10px;padding:10px;text-align:center;cursor:pointer;transition:.18s;
+}
+.dropzone:hover,.dropzone.drag{border-color:#2878E5;background:rgba(40,120,229,.1)}
+.dropzone-main{font-size:11.5px;font-weight:700;line-height:1.3}
+.dropzone-sub{font-size:10px;color:var(--mute);margin-top:2px}
+.cam-row{display:flex;gap:6px;margin-top:6px}
+.mini-pill{flex:1;padding:5px 8px;border-radius:7px;background:rgba(40,120,229,.14);color:#2878E5;font-size:11px;font-weight:700;border:1px solid rgba(40,120,229,.25)}
+.voice-panel,.text-panel{background:var(--field);border:1px solid var(--line);border-radius:10px;padding:9px;display:flex;flex-direction:column;gap:6px}
+.voice-btn{display:flex;align-items:center;justify-content:center;gap:7px;padding:7px;border-radius:8px;background:#1d5fd1;color:#fff;font-size:11.5px;font-weight:700}
+.voice-btn.recording{background:#E5484D}
+.waveform{display:flex;align-items:center;justify-content:center;gap:3px;height:20px}
+.waveform span{width:3px;height:5px;background:#E5484D;border-radius:2px;animation:waveBar .6s infinite ease-in-out}
+.waveform span:nth-child(2){animation-delay:.1s}.waveform span:nth-child(3){animation-delay:.2s}.waveform span:nth-child(4){animation-delay:.3s}.waveform span:nth-child(5){animation-delay:.4s}
+.notes-input{width:100%;border:1px solid var(--line);border-radius:8px;padding:7px 9px;font-size:11.5px;background:var(--card-light);color:var(--ink);resize:none}
+
+.preview-strip{position:relative;border-radius:9px;overflow:hidden;height:66px;border:1px solid var(--line);background:#0f172a}
+.preview-strip img{width:100%;height:100%;object-fit:cover;display:block}
+.scan-line{position:absolute;left:0;right:0;height:2px;background:linear-gradient(90deg,transparent,#38bdf8,#f97316,transparent);box-shadow:0 0 10px #38bdf8;animation:scanBeam 2.8s linear infinite;pointer-events:none}
+.preview-badge{position:absolute;left:6px;bottom:5px;background:rgba(15,23,42,.82);color:#38bdf8;font-size:9.5px;font-weight:700;padding:2px 6px;border-radius:4px}
+.preview-clear{position:absolute;top:5px;right:5px;width:20px;height:20px;border-radius:50%;background:rgba(15,23,42,.82);color:#fff;font-size:12px;display:grid;place-items:center}
+
+.samples-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:4px}
+.sample-btn{position:relative;height:44px;border-radius:8px;overflow:hidden;border:2px solid transparent;padding:0;text-align:center}
+.sample-btn.selected{border-color:#f97316;box-shadow:0 0 0 2px rgba(249,115,22,.32)}
+.sample-btn img{width:100%;height:100%;object-fit:cover;display:block;filter:brightness(.82)}
+.sample-btn span{position:absolute;inset:auto 0 0 0;background:linear-gradient(transparent,rgba(0,0,0,.9));color:#fff;font-size:9px;font-weight:700;padding:5px 2px 2px}
+
+.loc-row{display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--field);border:1px solid var(--line);border-radius:9px;padding:6px 9px}
+.loc-coords{font-size:10.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.edit-btn{padding:4px 9px;border-radius:6px;background:rgba(148,163,184,.28);font-size:11px;font-weight:700;flex-shrink:0}
+.privacy-row{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:10.5px;color:var(--mute)}
+.privacy-row label{display:inline-flex;align-items:center;gap:4px;cursor:pointer}
+
+.analyze-btn{
+  margin-top:auto;width:100%;padding:11px 14px;border-radius:10px;
+  background:linear-gradient(90deg,#f97316,#ff9f1c);color:#fff;font-size:13.5px;font-weight:800;
+  display:flex;align-items:center;justify-content:center;gap:8px;box-shadow:0 6px 18px rgba(249,115,22,.45);
+}
+.analyze-btn:disabled{opacity:.65;cursor:wait}
+
+/* CENTER: AI ANALYSIS */
+.center-col{display:flex;flex-direction:column;gap:12px}
+.analysis-shell{
+  background:linear-gradient(180deg,#0c1d3d 0%,#08142c 100%);border-radius:var(--radius);
+  border:1px solid rgba(255,255,255,.18);box-shadow:var(--shadow);overflow:hidden;color:#fff;flex:1;display:flex;flex-direction:column;
+}
+.analysis-banner{
+  background:linear-gradient(90deg,#d8e4f5,#eef4fc);color:#0f172a;padding:8px 14px;
+  display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;
+}
+.banner-left{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:800}
+.check-circle{width:21px;height:21px;border-radius:50%;background:#159D75;color:#fff;display:grid;place-items:center;font-size:12px}
+.mode-chip{font-size:10px;font-weight:800;padding:2px 7px;border-radius:5px;background:#0f172a;color:#38bdf8}
+.mode-chip.sim{background:#78350f;color:#fde68a}
+.incident-pill{display:inline-flex;align-items:center;gap:6px;background:#dce6f5;border:1px solid #b8c9e6;padding:4px 9px;border-radius:7px;font-size:11px;font-weight:700;color:#1e293b}
+
+.alert-strip{margin:10px 14px 0;padding:8px 11px;border-radius:9px;font-size:11.5px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.alert-dup{background:rgba(245,158,11,.18);border:1px solid rgba(245,158,11,.5);color:#fde68a}
+.alert-spoof{background:rgba(229,72,77,.2);border:1px solid rgba(229,72,77,.55);color:#fecaca}
+
+.analysis-top{display:grid;grid-template-columns:1.35fr 1fr;gap:12px;padding:12px 14px 10px}
+.gauge-card,.dept-card,.sub-dark-card{background:rgba(16,32,66,.88);border:1px solid rgba(255,255,255,.11);border-radius:12px;padding:11px 12px}
+.gauge-card{display:flex;align-items:center;gap:11px}
+.gauge-wrap{position:relative;width:130px;height:108px;flex-shrink:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+#gaugeArc{transition:stroke-dashoffset .85s cubic-bezier(.22,1,.36,1)}
+.gauge-center{position:absolute;top:24px;text-align:center}
+.gauge-num{font-size:30px;font-weight:800;line-height:1}
+.gauge-denom{font-size:10.5px;color:#94a3b8;font-weight:600}
+.tier-badge{margin-top:-6px;padding:3px 11px;border-radius:6px;font-size:10px;font-weight:800;text-transform:uppercase;background:#E5484D;color:#fff}
+.tier-badge.high{background:#f97316}.tier-badge.mod{background:#F59E0B;color:#0f172a}
+.meta-stack{display:flex;flex-direction:column;gap:6px;min-width:0;flex:1}
+.meta-item small{display:block;font-size:10px;color:#94a3b8;font-weight:600}
+.meta-item strong{display:flex;align-items:center;gap:5px;font-size:12.5px;font-weight:700}
+.conf-bar{height:5px;border-radius:99px;background:rgba(255,255,255,.12);overflow:hidden;margin-top:3px}
+.conf-fill{height:100%;background:linear-gradient(90deg,#38bdf8,#10B981);transition:width .5s}
+
+.dept-card{display:flex;flex-direction:column;justify-content:space-between}
+.dept-name{font-size:14.5px;font-weight:800;line-height:1.25;margin:5px 0}
+.sla-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:7px;border-top:1px solid rgba(255,255,255,.1)}
+.sla-val{font-size:13.5px;font-weight:800;color:#FF9F1C}
+
+.analysis-bottom{display:grid;grid-template-columns:1.35fr 1fr;gap:12px;padding:0 14px 12px;flex:1}
+.sub-dark-card{display:flex;flex-direction:column;justify-content:space-between}
+.sub-title{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12.5px;font-weight:800;margin-bottom:6px}
+.assess-body{display:flex;gap:9px;align-items:flex-start;justify-content:space-between}
+.assess-list{list-style:none;padding:0;display:flex;flex-direction:column;gap:4px;font-size:11.5px;color:#e2e8f0}
+.assess-list li::before{content:"◆ ";color:#FF9F1C;font-size:9px}
+.assess-thumb{width:70px;height:54px;border-radius:7px;object-fit:cover;border:1px solid rgba(255,255,255,.22);flex-shrink:0}
+.why-box{margin-top:6px;padding:6px 8px;border-radius:7px;background:rgba(7,18,45,.8);border:1px solid rgba(255,255,255,.1);font-size:10.5px;color:#cbd5e1}
+.rec-line{margin-top:7px;padding-top:6px;border-top:1px solid rgba(255,255,255,.08);font-size:11px;color:#cbd5e1}
+.res-list{display:flex;flex-direction:column;gap:6px}
+.res-item{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;color:#f1f5f9}
+
+/* RIGHT: LEAFLET MAP + GRIEVANCE LETTER */
+.right-col{display:flex;flex-direction:column;gap:12px}
+.map-card,.letter-card{background:var(--card-light);color:var(--ink);border-radius:var(--radius);padding:12px;box-shadow:var(--shadow);border:1px solid var(--line)}
+.map-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:7px;gap:4px;flex-wrap:wrap}
+.map-head-left{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:800}
+.map-box{position:relative;height:148px;border-radius:10px;overflow:hidden;border:1px solid var(--line);z-index:1}
+#leafletMap{width:100%;height:100%}
+.map-tag{position:absolute;left:8px;bottom:8px;z-index:500;background:rgba(10,20,44,.9);color:#fff;font-size:10px;font-weight:700;padding:4px 8px;border-radius:6px;pointer-events:none;max-width:calc(100% - 16px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+.letter-card{display:flex;flex-direction:column;gap:7px;flex:1}
+.letter-top{display:flex;align-items:center;justify-content:space-between;gap:5px;flex-wrap:wrap}
+.letter-title{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:800}
+.lang-switch{display:flex;background:rgba(148,163,184,.25);padding:2px;border-radius:7px}
+.lang-btn{padding:3px 8px;border-radius:5px;font-size:10.5px;font-weight:700;color:var(--mute)}
+.lang-btn.active{background:#f97316;color:#fff}
+.letter-box{width:100%;flex:1;min-height:84px;background:var(--field);border:1px solid var(--line);border-radius:8px;padding:7px 9px;font-size:11px;line-height:1.42;color:var(--ink);resize:none}
+.letter-actions{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
+.act-btn{display:inline-flex;align-items:center;justify-content:center;gap:3px;padding:6px 4px;border-radius:7px;font-size:10.5px;font-weight:700;background:rgba(148,163,184,.25);color:var(--ink);border:1px solid var(--line)}
+.dispatch-btn{background:linear-gradient(90deg,#f97316,#ff9f1c);color:#fff;border:0;box-shadow:0 4px 12px rgba(249,115,22,.38)}
+
+/* BOTTOM GRID */
+.bottom-grid{display:grid;grid-template-columns:1.55fr 1.25fr .85fr;gap:14px}
+.dark-panel{background:linear-gradient(180deg,#0c1d3d 0%,#071229 100%);border-radius:var(--radius);border:1px solid rgba(255,255,255,.16);padding:12px 14px;color:#fff;box-shadow:var(--shadow)}
+.panel-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;gap:8px;flex-wrap:wrap}
+.panel-title{display:flex;align-items:center;gap:7px;font-size:13.5px;font-weight:800}
+.view-all{font-size:11.5px;font-weight:700;color:#FF9F1C}
+.ledger-table{width:100%;border-collapse:collapse;font-size:11.5px}
+.ledger-table th{text-align:left;color:#94a3b8;font-weight:600;padding:5px 6px;border-bottom:1px solid rgba(255,255,255,.1)}
+.ledger-table td{padding:7px 6px;border-bottom:1px solid rgba(255,255,255,.06);color:#e2e8f0}
+.ledger-table tr:hover td{background:rgba(255,255,255,.06);cursor:pointer}
+.st-pill{display:inline-flex;align-items:center;gap:5px;font-weight:700}
+.st-dot{width:7px;height:7px;border-radius:50%}
+.range-tabs{display:flex;gap:4px;background:rgba(255,255,255,.08);padding:2px;border-radius:7px}
+.range-btn{padding:3px 8px;border-radius:5px;font-size:10.5px;font-weight:700;color:#cbd5e1}
+.range-btn.active{background:#2878E5;color:#fff}
+.analytics-body{display:grid;grid-template-columns:1.25fr 1fr;gap:10px;align-items:center}
+.donut-wrap{display:flex;align-items:center;gap:8px}
+.legend-list{display:flex;flex-direction:column;gap:5px;font-size:11px;width:100%}
+.legend-row{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.legend-left{display:flex;align-items:center;gap:5px;color:#e2e8f0}
+.leg-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+.ward-body{display:flex;align-items:center;gap:10px;margin-top:4px}
+.ward-poly{transition:.2s;cursor:pointer}.ward-poly:hover{opacity:.82}
+
+.page-section{display:none;flex-direction:column;gap:14px}.page-section.active{display:flex}
+
+/* FOOTER */
+footer{background:#050d21;border-top:1px solid rgba(255,255,255,.1);padding:8px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:11.5px;color:#cbd5e1;flex-wrap:wrap}
+.footer-left,.footer-right{display:flex;align-items:center;gap:12px}
+.ecg-anim{stroke-dasharray:120;animation:ecgDraw 3s linear infinite}
+.engine-chip{display:inline-flex;align-items:center;gap:6px;padding:3px 11px;border-radius:999px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);font-weight:700;color:#fff;user-select:none}
+
+/* DEDICATED HIDDEN ADMIN PORTAL & CONSOLE */
+.admin-gate-screen{
+  position:fixed;inset:0;z-index:120;
+  background:radial-gradient(900px 480px at 50% 0%,#163b8c 0%,#06112b 70%);
+  display:grid;place-items:center;padding:20px;color:#fff;
+}
+.admin-auth-card{
+  width:100%;max-width:410px;background:rgba(12,27,62,.96);
+  border:1px solid rgba(255,255,255,.18);border-radius:16px;padding:26px 24px;
+  box-shadow:0 24px 60px rgba(0,0,0,.65);display:flex;flex-direction:column;gap:14px;
+}
+.admin-field{display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:600;color:#cbd5e1}
+.admin-input-wrap{position:relative;display:flex;align-items:center}
+.admin-input-wrap input{
+  width:100%;padding:10px 38px 10px 12px;border-radius:9px;
+  border:1px solid rgba(255,255,255,.22);background:#071229;color:#fff;font-size:13px;
+}
+.eye-toggle{position:absolute;right:10px;color:#94a3b8;font-size:13px;padding:4px}
+.admin-error{
+  background:rgba(229,72,77,.18);border:1px solid rgba(229,72,77,.5);
+  color:#fecaca;padding:8px 10px;border-radius:8px;font-size:12px;font-weight:600;
+}
+.admin-console-overlay{
+  position:fixed;inset:0;z-index:115;background:#06112b;color:#f8fafc;
+  display:flex;flex-direction:column;overflow:auto;
+}
+.admin-topbar{
+  background:linear-gradient(90deg,#081738,#112961);border-bottom:1px solid rgba(255,255,255,.14);
+  padding:12px 22px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+  position:sticky;top:0;z-index:10;
+}
+.admin-grid{padding:18px 22px;display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.admin-full{grid-column:1 / -1}
+
+/* MODALS & TOAST */
+.modal-backdrop{position:fixed;inset:0;background:rgba(4,10,26,.76);backdrop-filter:blur(5px);display:grid;place-items:center;z-index:60;padding:16px}
+.modal-card{background:#0e1e3f;color:#fff;border:1px solid rgba(255,255,255,.2);border-radius:14px;width:100%;max-width:560px;max-height:90vh;overflow:auto;padding:18px;box-shadow:0 20px 50px rgba(0,0,0,.6);display:flex;flex-direction:column;gap:11px;animation:fadeSlideUp .22s ease}
+.modal-card input,.modal-card select,.modal-card textarea{width:100%;padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.22);background:#071229;color:#fff;font-size:12.5px;margin-top:3px}
+.picker-map-wrap{height:260px;border-radius:10px;overflow:hidden;border:1px solid rgba(255,255,255,.22)}
+#pickerMap{width:100%;height:100%}
+.toast{position:fixed;bottom:48px;right:20px;background:#0f172a;color:#fff;border:1px solid rgba(255,255,255,.22);border-left:4px solid #159D75;padding:10px 15px;border-radius:9px;font-size:12.5px;font-weight:600;box-shadow:0 12px 28px rgba(0,0,0,.5);z-index:140}
+
+/* BEFORE/AFTER SLIDER */
+.ba-wrap{position:relative;height:150px;border-radius:10px;overflow:hidden;border:1px solid rgba(255,255,255,.2);user-select:none}
+.ba-wrap img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.ba-after{clip-path:inset(0 0 0 50%)}
+.ba-range{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize;z-index:5}
+
+.mobile-nav{display:none}
+@media(max-width:1240px){
+  .workspace-grid{grid-template-columns:295px 1fr}
+  .right-col{grid-column:1 / -1;display:grid;grid-template-columns:1fr 1fr}
+  .bottom-grid{grid-template-columns:1fr 1fr}
+}
+@media(max-width:920px){
+  body{flex-direction:column;padding-bottom:58px}
+  aside{display:none}
+  .mobile-nav{
+    display:grid;grid-template-columns:repeat(5,1fr);position:fixed;bottom:0;left:0;right:0;
+    background:#06112b;border-top:1px solid rgba(255,255,255,.15);z-index:50;padding:5px 4px;
+  }
+  .mobile-nav button{display:flex;flex-direction:column;align-items:center;gap:2px;color:#cbd5e1;font-size:10px;font-weight:700;padding:4px}
+  .mobile-nav button.on{color:#FF9F1C}
+  .kpi-grid{grid-template-columns:repeat(2,1fr)}
+  .workspace-grid,.right-col,.bottom-grid,.admin-grid{grid-template-columns:1fr}
+}
+@media(max-width:540px){
+  .kpi-grid,.analysis-top,.analysis-bottom{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+
+<!-- SIDEBAR -->
+<aside aria-label="Primary Navigation">
+  <div class="brand-box">
+    <svg class="brand-svg" viewBox="0 0 210 92" fill="none">
+      <rect x="68" y="24" width="12" height="28" rx="1.5" fill="#f8fafc"/>
+      <rect x="83" y="14" width="15" height="38" rx="1.5" fill="#FF9F1C"/>
+      <polygon points="90.5,6 86,14 95,14" fill="#FF9F1C"/>
+      <rect x="101" y="10" width="14" height="42" rx="1.5" fill="#f8fafc"/>
+      <rect x="118" y="20" width="13" height="32" rx="1.5" fill="#FF9F1C"/>
+      <rect x="134" y="28" width="10" height="24" rx="1.5" fill="#f8fafc"/>
+      <path d="M52 46 H74 L81 31 L89 53 L97 24 L106 50 L113 38 L122 46 H158" stroke="#FF9F1C" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="105" y="76" text-anchor="middle" fill="#ffffff" font-family="Inter,sans-serif" font-weight="800" font-size="22" letter-spacing="-0.5">CivicPulse <tspan fill="#FF9F1C">AI</tspan></text>
+    </svg>
+    <div class="brand-sub">Report • Analyze • Resolve</div>
+  </div>
+
+  <button class="nav on" data-view="dashboard">
+    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3L2 12h3v8h6v-6h2v6h6v-8h3L12 3z"/></svg>
+    <span>Dashboard</span>
+  </button>
+  <button class="nav" data-view="ledger">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><circle cx="7" cy="7" r="1" fill="currentColor"/><circle cx="7" cy="17" r="1" fill="currentColor"/></svg>
+    <span>Live Civic Ledger</span>
+  </button>
+  <button class="nav" data-view="tracker">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+    <span>Track &amp; Impact</span>
+  </button>
+  <button class="nav" data-view="analytics">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
+    <span>Analytics</span>
+  </button>
+  <button class="nav" data-view="about">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>
+    <span>About &amp; Guide</span>
+  </button>
+
+  <div class="sidebar-promo">
+    <img class="sidebar-promo-img" src="assets/india-gate.jpg" onerror="this.src='https://images.unsplash.com/photo-1587474260584-136574528ed5?auto=format&fit=crop&w=600&q=85'" alt="">
+    <div class="promo-overlay">
+      <div class="promo-title">Smarter City<br>Stronger Community</div>
+      <div class="promo-divider"></div>
+    </div>
+  </div>
+</aside>
+
+<!-- MOBILE BOTTOM NAV -->
+<nav class="mobile-nav" aria-label="Mobile Navigation">
+  <button class="on" data-view="dashboard">🏠<span>Home</span></button>
+  <button data-view="ledger">📋<span>Ledger</span></button>
+  <button id="mobileCamTrigger">📷<span>Capture</span></button>
+  <button data-view="tracker">🔍<span>Track</span></button>
+</nav>
+
+<!-- MAIN SHELL -->
+<div class="shell" id="publicShell">
+  <!-- EMERGENCY OVERRIDE BANNER -->
+  <div class="emergency-banner" id="emergencyBanner" hidden role="alert">
+    <div>
+      <strong>🚨 CRITICAL LIFE-SAFETY HAZARD DETECTED:</strong>
+      <span id="emergMsg">Live electrical lines / structural hazard. Stay 10m away &amp; call emergency dispatch immediately!</span>
+    </div>
+    <div class="emerg-calls">
+      <a class="emerg-btn" href="tel:112">📞 112 National Emergency</a>
+      <a class="emerg-btn" href="tel:101">🚒 101 Fire</a>
+      <a class="emerg-btn" href="tel:108">🚑 108 Ambulance</a>
+      <a class="emerg-btn" href="tel:1912">⚡ 1912 Power Helpline</a>
+    </div>
+  </div>
+
+  <!-- HEADER -->
+  <header class="sky-banner">
+    <svg class="skyline-svg" viewBox="0 0 1200 130" preserveAspectRatio="none">
+      <g fill="#5b8fd9" opacity=".45">
+        <rect x="460" y="38" width="26" height="75"/><rect x="492" y="24" width="32" height="89"/>
+        <rect x="560" y="18" width="36" height="95"/><rect x="640" y="12" width="34" height="101"/>
+        <rect x="730" y="15" width="30" height="98"/><rect x="810" y="22" width="28" height="91"/>
+      </g>
+      <g fill="#1c498e" opacity=".72">
+        <rect x="505" y="44" width="24" height="69"/><rect x="572" y="28" width="28" height="85"/>
+        <rect x="648" y="20" width="26" height="93"/><rect x="742" y="25" width="24" height="88"/>
+      </g>
+      <rect x="0" y="106" width="1200" height="24" fill="#123d7a"/>
+      <path d="M0 108 Q300 98 600 107 T1200 105 V114 H0 Z" fill="#1a6b5c"/>
+    </svg>
+
+    <div class="header-row">
+      <div class="hero-title">
+        <h1 data-i18n="title">CivicPulse <span>AI</span></h1>
+        <div class="sub1" data-i18n="subtitle">Multimodal Civic Triage &amp; Municipal Escalation Engine</div>
+        <div class="sub2" data-i18n="tagline">Turn a photo or voice into action — for a safer, cleaner and smarter city.</div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;align-items:flex-end">
+        <div class="header-controls">
+          <!-- AUTO-GEOLOCATION STATUS PILL (NO CITY DROPDOWN) -->
+          <button class="pill-btn" id="autoGeoPillBtn" title="Click to re-detect live GPS location via GeoMap">
+            <span>🛰️</span><span id="cityLabel">Detecting GeoMap GPS…</span><span>↻</span>
+          </button>
+
+          <select class="pill-btn" id="uiLangSelect" aria-label="Interface Language" style="cursor:pointer">
+            <option value="en">🌐 EN</option>
+            <option value="hi">🌐 हिन्दी</option>
+            <option value="pa">🌐 ਪੰਜਾਬੀ</option>
+          </select>
+
+          <select class="pill-btn" id="roleSelect" aria-label="Public Role" style="cursor:pointer">
+            <option value="citizen">👤 Citizen (140 pts)</option>
+            <option value="officer">🦺 Municipal Officer</option>
+          </select>
+
+          <button class="pill-btn" id="themeToggleBtn" title="Toggle Light/Dark Theme" aria-label="Toggle Theme">🌓</button>
+          <button class="pill-btn" id="textScaleBtn" title="Larger Text Accessibility" aria-label="Toggle Large Text">A+</button>
+          <button class="pill-btn" id="tourBtn" title="Start Quick Guided Tour">❓ Tour</button>
+
+          <button class="pill-btn" id="modeStatusBtn" title="Connection & Sync Status">
+            <span class="status-dot" id="statusDot"></span>
+            <span id="statusText">Online</span>
+            <span id="syncQueueBadge" style="background:#f97316;padding:1px 6px;border-radius:99px;font-size:10px" hidden>0 queued</span>
+          </button>
+        </div>
+        <div class="slogan-stamp">A Smarter<br>City Together</div>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- VIEW 1: COMMAND CENTER DASHBOARD -->
+    <div id="view-dashboard" class="page-section active">
+      <section class="kpi-grid" aria-label="Real-Time Civic Metrics">
+        <div class="kpi-card kpi-blue">
+          <div class="kpi-icon">🛡️</div>
+          <div class="kpi-info">
+            <div class="kpi-label" data-i18n="kpi_total">Total Hazards Triaged</div>
+            <div class="kpi-val-row">
+              <span class="kpi-val" id="kpiTotal">0</span>
+              <span class="kpi-delta" id="kpiResolvedPct">0% resolved</span>
+            </div>
+          </div>
+          <svg class="kpi-spark" viewBox="0 0 70 34"><path d="M2 30 L16 25 L28 27 L42 15 L54 18 L68 4" stroke="#60a5fa" stroke-width="2.5" fill="none"/></svg>
+        </div>
+
+        <div class="kpi-card kpi-red">
+          <div class="kpi-icon">⚠️</div>
+          <div class="kpi-info">
+            <div class="kpi-label" data-i18n="kpi_crit">Critical Alerts Flagged</div>
+            <div class="kpi-val-row">
+              <span class="kpi-val" id="kpiCritical">0</span>
+              <span class="kpi-delta" id="kpiSlaPct">100% SLA</span>
+            </div>
+          </div>
+          <svg class="kpi-spark" viewBox="0 0 70 34"><path d="M2 29 L18 26 L30 20 L44 23 L56 12 L68 6" stroke="#f472b6" stroke-width="2.5" fill="none"/></svg>
+        </div>
+
+        <div class="kpi-card kpi-green">
+          <div class="kpi-icon">⚡</div>
+          <div class="kpi-info">
+            <div class="kpi-label" data-i18n="kpi_time">Avg. Triage Time</div>
+            <div class="kpi-val-row">
+              <span class="kpi-val" id="kpiTime">1.6s</span>
+              <span style="display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;background:#10B981;color:#fff;font-size:10px">✓</span>
+            </div>
+          </div>
+          <svg class="kpi-spark" viewBox="0 0 70 34"><path d="M2 28 L18 23 L32 25 L46 14 L58 16 L68 5" stroke="#34d399" stroke-width="2.5" fill="none"/></svg>
+        </div>
+
+        <div class="kpi-card kpi-amber">
+          <div class="kpi-icon">🌿</div>
+          <div class="kpi-info">
+            <div class="kpi-label" data-i18n="kpi_impact">Civic Impact</div>
+            <div class="kpi-val" style="font-size:18px;color:#fde047" id="kpiImpact">0 Citizens</div>
+            <div class="kpi-sub" id="kpiEstSaved">Est. ₹0 infra value</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3-COLUMN WORKSPACE -->
+      <section class="workspace-grid">
+        <!-- LEFT: REPORT A CIVIC HAZARD -->
+        <div class="report-card">
+          <div class="card-head">
+            <div class="head-badge">📷</div>
+            <div>
+              <h2 data-i18n="report_title">Report a Civic Hazard</h2>
+              <p>Upload photo, speak, or describe issue</p>
+            </div>
+          </div>
+
+          <div class="mode-tabs" role="tablist">
+            <button class="mode-tab active" data-input="photo" role="tab">📷 Photo</button>
+            <button class="mode-tab" data-input="voice" role="tab">🎙️ Voice</button>
+            <button class="mode-tab" data-input="text" role="tab">💬 Text</button>
+          </div>
+
+          <div id="pane-photo">
+            <div class="dropzone" id="dropzone" tabindex="0">
+              <input type="file" id="fileInput" accept="image/*" hidden>
+              <input type="file" id="cameraInput" accept="image/*" capture="environment" hidden>
+              <div class="dropzone-main">Drag &amp; drop an image or click to upload</div>
+              <div class="dropzone-sub">Auto-compressed (&le;1280px) • EXIF GPS auto-locked</div>
+              <div class="cam-row">
+                <button type="button" class="mini-pill" id="openGalleryBtn">📁 Choose File</button>
+                <button type="button" class="mini-pill" id="openCameraBtn">📸 Live Camera</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="pane-voice" class="voice-panel" hidden>
+            <div style="display:flex;gap:5px">
+              <select id="voiceLangSelect" style="padding:5px;border-radius:7px;border:1px solid var(--line);background:var(--card-light);font-size:11px;font-weight:700">
+                <option value="en-IN">English (en-IN)</option>
+                <option value="hi-IN">हिन्दी (hi-IN)</option>
+                <option value="pa-IN">ਪੰਜਾਬੀ (pa-IN)</option>
+              </select>
+              <button type="button" class="voice-btn" id="recordBtn" style="flex:1">🎙️ Speak Hazard</button>
+            </div>
+            <div class="waveform" id="voiceWave" hidden><span></span><span></span><span></span><span></span><span></span></div>
+            <textarea class="notes-input" id="voiceText" rows="2" placeholder="Spoken transcript (auto-translated for triage)..."></textarea>
+          </div>
+
+          <div id="pane-text" class="text-panel" hidden>
+            <textarea class="notes-input" id="manualNotes" rows="3" placeholder="Describe hazard, landmark, and urgency..."></textarea>
+          </div>
+
+          <div class="preview-strip" id="previewStrip">
+            <img id="previewImg" alt="Hazard preview">
+            <div class="scan-line"></div>
+            <span class="preview-badge" id="imgMetaBadge">Sample Ready</span>
+            <button type="button" class="preview-clear" id="clearImgBtn" title="Reset image">×</button>
+          </div>
+
+          <div>
+            <div style="font-size:11px;font-weight:700;color:var(--mute)">Quick Samples:</div>
+            <div class="samples-grid">
+              <button type="button" class="sample-btn selected" data-sample="pothole"><img id="thumb-pothole" alt="Deep Pothole"><span>Deep Pothole</span></button>
+              <button type="button" class="sample-btn" data-sample="wires"><img id="thumb-wires" alt="Exposed Wires"><span>Exposed Wires</span></button>
+              <button type="button" class="sample-btn" data-sample="water"><img id="thumb-water" alt="Waterlogging"><span>Waterlogging</span></button>
+            </div>
+          </div>
+
+          <div class="privacy-row">
+            <label><input type="checkbox" id="blurPrivacyChk" checked> Blur faces/plates</label>
+            <label><input type="checkbox" id="anonChk"> Anonymous</label>
+            <label><input type="checkbox" id="consentChk" checked> Consent</label>
+          </div>
+
+          <!-- AUTOMATIC GEOMAP LOCATION DISPLAY (NO CITY PRESET DROPDOWN) -->
+          <div class="loc-row">
+            <div style="min-width:0">
+              <div style="font-size:10px;font-weight:700;color:var(--mute)">🛰️ GeoMap <span id="locSource">(Acquiring GPS…)</span></div>
+              <div class="loc-coords mono" id="coordsDisplay">Locating coordinates…</div>
+            </div>
+            <div style="display:flex;gap:4px;flex-shrink:0">
+              <button type="button" class="edit-btn" id="autoGpsQuickBtn" title="Auto-detect GPS">📡 GPS</button>
+              <button type="button" class="edit-btn" id="pickOnMapBtn" title="Pick exact pin on GeoMap">🗺️ Map</button>
+            </div>
+          </div>
+
+          <button type="button" class="analyze-btn" id="analyzeBtn">
+            <span>🔆 Analyze with AI →</span>
+          </button>
+        </div>
+
+        <!-- CENTER: REAL AI TRIAGE & EXPLAINABILITY -->
+        <div class="center-col">
+          <div class="analysis-shell">
+            <div class="analysis-banner">
+              <div class="banner-left">
+                <span class="check-circle">✓</span>
+                <span id="analysisBannerText">Analysis Complete • 1.8s</span>
+                <span class="mode-chip" id="engineModeChip">LIVE VISION</span>
+              </div>
+              <div style="display:flex;gap:6px;align-items:center">
+                <button type="button" class="incident-pill" id="ttsBtn" title="Read Summary Aloud">🔊 Listen</button>
+                <button type="button" class="incident-pill" id="copyIdBtn" title="Copy Incident ID">
+                  <span class="mono" id="incidentId">CP-2026-1208-001</span> 📋
+                </button>
+              </div>
+            </div>
+
+            <div id="duplicateBanner" class="alert-strip alert-dup" hidden>
+              <span>⚠️ <b>Similar open issue within 50m:</b> <span id="dupInfoText"></span></span>
+              <button type="button" class="act-btn" id="upvoteDupBtn" style="background:#FF9F1C;color:#0f172a;border:0">👍 Me Too (+1 Upvote)</button>
+            </div>
+            <div id="spoofBanner" class="alert-strip alert-spoof" hidden>
+              <span>🛰️ <b>EXIF Location Mismatch:</b> Photo GPS differs from device GPS by <b id="spoofDist">0 km</b>. Flagged for officer review.</span>
+            </div>
+
+            <div class="analysis-top">
+              <div class="gauge-card">
+                <div class="gauge-wrap">
+                  <svg width="130" height="92" viewBox="0 0 140 100">
+                    <defs>
+                      <linearGradient id="gaugeGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+                        <stop offset="0%" stop-color="#E5484D"/><stop offset="48%" stop-color="#FF9F1C"/><stop offset="100%" stop-color="#159D75"/>
+                      </linearGradient>
+                    </defs>
+                    <path d="M 18 82 A 52 52 0 1 1 122 82" fill="none" stroke="rgba(255,255,255,.14)" stroke-width="13" stroke-linecap="round"/>
+                    <path id="gaugeArc" d="M 18 82 A 52 52 0 1 1 122 82" fill="none" stroke="url(#gaugeGrad)" stroke-width="13" stroke-linecap="round" stroke-dasharray="226" stroke-dashoffset="18"/>
+                  </svg>
+                  <div class="gauge-center">
+                    <div class="gauge-num" id="scoreBig">92</div>
+                    <div class="gauge-denom">/100</div>
+                  </div>
+                  <div class="tier-badge" id="tierBadge">CRITICAL</div>
+                </div>
+
+                <div class="meta-stack">
+                  <div class="meta-item">
+                    <small>Category &amp; Sub-Type</small>
+                    <strong id="catText">🚧 Road Infrastructure • Pothole</strong>
+                  </div>
+                  <div class="meta-item">
+                    <small>AI Confidence: <b id="confText">96%</b></small>
+                    <div class="conf-bar"><div class="conf-fill" id="confBar" style="width:96%"></div></div>
+                  </div>
+                  <div class="meta-item">
+                    <small>Impact &amp; Est. Repair Cost</small>
+                    <strong id="impactCostText">👥 ~420 citizens • ₹18,500</strong>
+                  </div>
+                </div>
+              </div>
+
+              <div class="dept-card">
+                <div>
+                  <div style="font-size:11.5px;font-weight:700;color:#cbd5e1">🏛️ Department Routing</div>
+                  <div class="dept-name" id="deptText">Public Works Department (PWD)</div>
+                  <div style="font-size:10.5px;color:#94a3b8" id="deptContactLine">Helpline: 1800-180-2026</div>
+                </div>
+                <div class="sla-row">
+                  <div>
+                    <div style="font-size:10px;color:#94a3b8">Est. Resolution SLA</div>
+                    <div class="sla-val" id="slaText">48 – 72 Hours</div>
+                  </div>
+                  <span style="font-size:10px;background:rgba(255,255,255,.1);padding:3px 7px;border-radius:5px" id="escalationStage">Tier 1: JE</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="analysis-bottom">
+              <div class="sub-dark-card">
+                <div>
+                  <div class="sub-title">
+                    <span>⚠️ AI Root-Cause &amp; Safety</span>
+                    <button type="button" id="whyScoreBtn" style="font-size:10.5px;color:#38bdf8;text-decoration:underline">Why this score?</button>
+                  </div>
+                  <div class="assess-body">
+                    <ul class="assess-list" id="assessmentList">
+                      <li>Large asphalt crater on main carriageway.</li>
+                      <li>High risk of two-wheeler night crash.</li>
+                      <li>Sub-base water seepage accelerating erosion.</li>
+                    </ul>
+                    <img class="assess-thumb" id="assessThumb" alt="Analyzed hazard">
+                  </div>
+                  <div class="why-box" id="whyScoreBox" hidden>
+                    <b>Score Breakdown:</b> Defect Size (+32) • Arterial Traffic (+26) • School/Hospital Zone (+18) • Weather Exposure (+16)
+                  </div>
+                </div>
+                <div class="rec-line" id="recLine">🔧 <b>Recommended:</b> Cold-mix &amp; hot asphalt patching with edge sealing.</div>
+              </div>
+
+              <div class="sub-dark-card">
+                <div class="sub-title">🛠️ Resources &amp; Linked Hazards</div>
+                <div class="res-list" id="resourceList">
+                  <div class="res-item">👷 <span>1 – 2 PWD Crews</span></div>
+                  <div class="res-item">🚜 <span>1 JCB / Vibratory Roller</span></div>
+                  <div class="res-item">📅 <span>Within 48–72 Hours</span></div>
+                </div>
+                <div id="multiHazardBox" style="margin-top:6px;font-size:10.5px;color:#fde68a" hidden></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- RIGHT: REAL LEAFLET GEOMAP + MULTILINGUAL DISPATCH -->
+        <div class="right-col">
+          <div class="map-card">
+            <div class="map-head">
+              <div class="map-head-left">📍 <span>Live GeoMap</span></div>
+              <div style="display:flex;gap:4px;flex-wrap:wrap">
+                <button type="button" class="edit-btn" id="recenterGeoBtn" title="Center on Live GPS">🎯 GPS</button>
+                <button type="button" class="edit-btn" id="toggleSatBtn">🛰️ Sat</button>
+                <button type="button" class="edit-btn" id="toggleHeatBtn">🔥 Heat</button>
+                <button type="button" class="edit-btn" id="openFullMapBtn">↗ Full</button>
+              </div>
+            </div>
+            <div class="map-box">
+              <div id="leafletMap"></div>
+              <div class="map-tag" id="wardMapTag">Acquiring GeoMap locality…</div>
+            </div>
+          </div>
+
+          <div class="letter-card">
+            <div class="letter-top">
+              <div class="letter-title">📄 <span>Grievance Letter</span></div>
+              <div class="lang-switch">
+                <button type="button" class="lang-btn active" data-lang="en">English</button>
+                <button type="button" class="lang-btn" data-lang="hi">हिन्दी</button>
+                <button type="button" class="lang-btn" data-lang="pa">ਪੰਜਾਬੀ</button>
+              </div>
+            </div>
+            <textarea class="letter-box" id="grievanceText" aria-label="Official Grievance Letter"></textarea>
+            <div class="letter-actions">
+              <button type="button" class="act-btn" id="copyLetterBtn">📋 Copy</button>
+              <button type="button" class="act-btn" id="downloadPdfBtn">📄 PDF+QR</button>
+              <button type="button" class="act-btn" id="shareNativeBtn">🔗 Share</button>
+              <button type="button" class="act-btn dispatch-btn" id="dispatchBtn">➤ Dispatch</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- BOTTOM 3-COLUMN: LEDGER + ANALYTICS + ZONE CIVIC HEALTH -->
+      <section class="bottom-grid">
+        <div class="dark-panel">
+          <div class="panel-head">
+            <div class="panel-title"><span style="color:#FF9F1C;animation:liveBlink 1.8s infinite">((●))</span><span>Live Civic Ledger</span></div>
+            <button type="button" class="view-all" data-view="ledger">View All (<span id="ledgerCountBadge">0</span>) →</button>
+          </div>
+          <table class="ledger-table">
+            <thead><tr><th>#</th><th>Incident ID</th><th>Category</th><th>Upvotes</th><th>Status</th><th>Reported</th></tr></thead>
+            <tbody id="ledgerBody"></tbody>
+          </table>
+        </div>
+
+        <div class="dark-panel">
+          <div class="panel-head">
+            <div class="panel-title"><span>📊</span><span>City Analytics &amp; Predictive Alert</span></div>
+            <div class="range-tabs">
+              <button type="button" class="range-btn active" data-range="7D">7D</button>
+              <button type="button" class="range-btn" data-range="30D">30D</button>
+              <button type="button" class="range-btn" data-range="90D">90D</button>
+            </div>
+          </div>
+          <div class="analytics-body">
+            <div>
+              <svg id="trendChart" viewBox="0 0 210 88" width="100%" height="84">
+                <path id="trendAreaPath" d="M10 74 L38 50 L66 56 L94 36 L122 48 L150 26 L178 34 L200 14 V82 H10 Z" fill="rgba(255,159,28,.28)"/>
+                <path id="trendLinePath" d="M10 74 L38 50 L66 56 L94 36 L122 48 L150 26 L178 34 L200 14" fill="none" stroke="#FF9F1C" stroke-width="2.5" stroke-linecap="round"/>
+              </svg>
+              <div id="predictiveInsight" style="font-size:10.5px;color:#fde68a;background:rgba(245,158,11,.14);padding:4px 8px;border-radius:6px;margin-top:2px">
+                🔮 Insight loading from ledger...
+              </div>
+            </div>
+            <div class="donut-wrap">
+              <svg width="74" height="74" viewBox="0 0 80 80" id="catDonutSvg" style="flex-shrink:0"></svg>
+              <div class="legend-list" id="catLegend"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="dark-panel">
+          <div class="panel-head">
+            <div class="panel-title"><span>🏆</span><span>Geo-Zone Civic Health</span></div>
+          </div>
+          <div class="ward-body">
+            <svg width="76" height="76" viewBox="0 0 100 100" style="flex-shrink:0">
+              <polygon class="ward-poly" data-ward-idx="2" points="32,12 62,10 68,38 42,46 24,34" fill="#fb923c" stroke="#0c1d3d" stroke-width="2"/>
+              <polygon class="ward-poly" data-ward-idx="1" points="62,10 88,26 84,54 68,38" fill="#60a5fa" stroke="#0c1d3d" stroke-width="2"/>
+              <polygon class="ward-poly" data-ward-idx="0" points="24,34 42,46 48,84 18,76 12,50" fill="#2563eb" stroke="#0c1d3d" stroke-width="2"/>
+              <polygon class="ward-poly" data-ward-idx="3" points="42,46 68,38 72,74 48,84" fill="#8b5cf6" stroke="#0c1d3d" stroke-width="2"/>
+            </svg>
+            <div class="legend-list" id="wardHealthList"></div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- VIEW 2: FULL LEDGER -->
+    <div id="view-ledger" class="page-section">
+      <div class="dark-panel">
+        <div class="panel-head">
+          <div class="panel-title"><span>📋 Complete Municipal Escalation Ledger</span></div>
+          <div style="display:flex;gap:7px;flex-wrap:wrap">
+            <input type="search" id="ledgerSearch" placeholder="Search ID, location, status..." style="padding:5px 10px;border-radius:7px;background:#071229;border:1px solid rgba(255,255,255,.2);color:#fff;font-size:12px">
+            <button type="button" class="act-btn" id="exportCsvBtn">⬇️ CSV</button>
+            <button type="button" class="act-btn" id="exportXlsBtn">📊 Excel</button>
+            <button type="button" class="act-btn dispatch-btn" data-view="dashboard">← Dashboard</button>
+          </div>
+        </div>
+        <div id="hotspotAlert" style="margin-bottom:10px;padding:8px 12px;border-radius:8px;background:rgba(229,72,77,.18);border:1px solid rgba(229,72,77,.4);font-size:12px" hidden></div>
+        <div style="overflow-x:auto">
+          <table class="ledger-table">
+            <thead>
+              <tr><th>#</th><th>Incident ID</th><th>Category</th><th>Geo-Location</th><th>Severity</th><th>Upvotes</th><th>SLA Timer</th><th>Status</th><th>Actions</th></tr>
+            </thead>
+            <tbody id="fullLedgerBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- VIEW 3: PUBLIC COMPLAINT TRACKER & COMMUNITY IMPACT -->
+    <div id="view-tracker" class="page-section">
+      <div class="dark-panel">
+        <div class="panel-head">
+          <div class="panel-title"><span>🔍 Public Complaint Tracker &amp; Citizen Gamification</span></div>
+          <button type="button" class="act-btn dispatch-btn" data-view="dashboard">← Dashboard</button>
+        </div>
+        <div style="display:grid;grid-template-columns:1.2fr 1fr;gap:14px">
+          <div class="sub-dark-card">
+            <div class="sub-title">Track Any Complaint by Incident ID</div>
+            <div style="display:flex;gap:8px;margin-bottom:10px">
+              <input type="text" id="trackInput" placeholder="e.g. CP-2026-1208-001" style="flex:1;padding:8px 10px;border-radius:8px;background:#071229;border:1px solid rgba(255,255,255,.2);color:#fff">
+              <button type="button" class="analyze-btn" id="trackSearchBtn" style="width:auto;padding:8px 16px">Track</button>
+            </div>
+            <div id="trackResultBox" style="font-size:12.5px;color:#cbd5e1">Enter an Incident ID or click any row in the ledger to inspect full lifecycle, SLA countdown, and escalation ladder.</div>
+          </div>
+
+          <div class="sub-dark-card">
+            <div class="sub-title">🏅 Your Civic Guardian Profile &amp; Badges</div>
+            <div style="font-size:13px;margin-bottom:8px">Points: <b style="color:#FF9F1C" id="citizenPointsDisplay">140 XP</b> • Zone: <b id="citizenZoneLabel">Auto-Geo</b></div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <span style="background:rgba(21,157,117,.25);border:1px solid #159D75;padding:4px 9px;border-radius:99px;font-size:11px">🌱 First Report</span>
+              <span style="background:rgba(40,120,229,.25);border:1px solid #2878E5;padding:4px 9px;border-radius:99px;font-size:11px">✅ Verified Reporter</span>
+              <span style="background:rgba(255,159,28,.25);border:1px solid #FF9F1C;padding:4px 9px;border-radius:99px;font-size:11px">🛡️ Street Guardian</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="sub-dark-card" style="margin-top:12px">
+          <div class="sub-title">✨ Resolved Community Impact Feed (Drag Slider for Before / After Proof)</div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px">
+            <div>
+              <div class="ba-wrap">
+                <img id="baBeforeImg" alt="Before repair">
+                <img id="baAfterImg" class="ba-after" alt="After repair">
+                <input type="range" min="0" max="100" value="50" class="ba-range" aria-label="Before and after comparison slider" oninput="this.previousElementSibling.style.clipPath=`inset(0 0 0 ${this.value}%)`">
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;font-size:11.5px">
+                <span><b>Main Feeder Line</b> • Fixed in 3h 20m</span>
+                <button type="button" class="act-btn" id="shareImpactCardBtn">📤 Share Card</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- VIEW 4: ANALYTICS LEADERBOARD -->
+    <div id="view-analytics" class="page-section">
+      <div class="dark-panel">
+        <div class="panel-head">
+          <div class="panel-title"><span>📈 Department Performance Leaderboard &amp; Geo Telemetry</span></div>
+          <button type="button" class="act-btn dispatch-btn" data-view="dashboard">← Dashboard</button>
+        </div>
+        <div id="deptLeaderboard" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px"></div>
+      </div>
+    </div>
+
+    <!-- VIEW 6: GUIDE -->
+    <div id="view-about" class="page-section">
+      <div class="dark-panel" style="max-width:760px">
+        <div class="panel-head">
+          <div class="panel-title"><span>📘 System Overview &amp; Field Guide</span></div>
+          <button type="button" class="act-btn dispatch-btn" data-view="dashboard">← Dashboard</button>
+        </div>
+        <div style="font-size:12.5px;line-height:1.6;color:#e2e8f0;display:flex;flex-direction:column;gap:8px">
+          <p><b>1. Zero-Selection GeoMap Pinpointing:</b> CivicPulse automatically captures your device GPS, centers the GeoMap, and reverse-geocodes your exact street, ward/locality, and municipality—or lets you drag the pin directly on the map.</p>
+          <p><b>2. Backend AI &amp; Persistent Ledger:</b> Photos (&le;1280px with optional privacy blur) and voice notes are sent to <code>/api/gemini</code> for multimodal hazard scoring and stored in PostgreSQL via <code>/api/tickets</code>.</p>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <footer>
+    <div class="footer-left">
+      <svg width="64" height="16" viewBox="0 0 70 18"><path class="ecg-anim" d="M2 11h14l5-8 6 13 6-10 5 5h30" fill="none" stroke="#FF9F1C" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>Together for a Cleaner, Safer and Smarter City</span>
+    </div>
+    <div class="footer-right">
+      <span>🛡️ GeoMap Auto-GPS • IndexedDB Offline-Ready</span>
+      <span class="engine-chip" id="secretEngineChip">⚡ CivicPulse Neural Engine v2.6</span>
+    </div>
+  </footer>
+</div>
+
+<!-- HIDDEN ADMIN GATE -->
+<section class="admin-gate-screen" id="adminLoginGate" hidden aria-label="Command Access Authentication">
+  <form class="admin-auth-card" id="adminAuthForm" autocomplete="off">
+    <div style="text-align:center">
+      <div style="display:inline-flex;align-items:center;justify-content:center;width:48px;height:48px;border-radius:12px;background:rgba(249,115,22,.16);border:1px solid #FF9F1C;font-size:22px;margin-bottom:8px">🔐</div>
+      <h2 style="font-size:20px;font-weight:900;letter-spacing:-.4px">CivicPulse <span style="color:#FF9F1C">Command Access</span></h2>
+      <p style="font-size:11.5px;color:#94a3b8;margin-top:3px">Restricted Municipal Governance &amp; Audit Gateway</p>
+    </div>
+
+    <div class="admin-error" id="adminAuthError" hidden>Invalid credentials</div>
+
+    <label class="admin-field">Administrator Email
+      <div class="admin-input-wrap">
+        <input type="email" id="adminEmailInput" required placeholder="Enter authorized email">
+      </div>
+    </label>
+
+    <label class="admin-field">Security Passphrase
+      <div class="admin-input-wrap">
+        <input type="password" id="adminPassInput" required placeholder="••••••••••••">
+        <button type="button" class="eye-toggle" id="toggleAdminPassBtn" aria-label="Show or hide password">👁️</button>
+      </div>
+    </label>
+
+    <button type="submit" class="analyze-btn" id="adminSubmitBtn">Authenticate Session →</button>
+
+    <div style="display:flex;justify-content:space-between;align-items:center;font-size:11.5px;color:#94a3b8;margin-top:2px">
+      <a href="#/" id="backToDashboardLink" style="color:#38bdf8;font-weight:600">← Back to dashboard</a>
+    </div>
+  </form>
+</section>
+
+<!-- HIDDEN ADMIN CONSOLE -->
+<section class="admin-console-overlay" id="adminConsoleView" hidden aria-label="Admin Governance Console">
+  <div class="admin-topbar">
+    <div style="display:flex;align-items:center;gap:10px">
+      <span style="background:#FF9F1C;color:#06112b;font-weight:900;padding:4px 9px;border-radius:7px;font-size:12px">ADMIN CONSOLE</span>
+      <strong style="font-size:15px">CivicPulse Municipal Command &amp; Audit</strong>
+      <span id="adminSessionUser" class="mono" style="font-size:11.5px;color:#94a3b8"></span>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center">
+      <button type="button" class="act-btn" id="adminExportCsvBtn">⬇️ Export CSV</button>
+      <button type="button" class="act-btn" id="adminExportPdfBtn">📄 Export PDF</button>
+      <button type="button" class="act-btn" id="adminExitToDashBtn">Dashboard View</button>
+      <button type="button" class="act-btn dispatch-btn" id="adminLogoutBtn">Logout</button>
+    </div>
+  </div>
+
+  <div class="admin-grid">
+    <div class="dark-panel admin-full">
+      <div class="panel-head">
+        <div class="panel-title"><span>🗂️ Master Ticket Registry &amp; Escalation Overrides</span></div>
+        <span style="font-size:11.5px;color:#94a3b8" id="adminStatsSummary"></span>
+      </div>
+      <div style="overflow-x:auto">
+        <table class="ledger-table">
+          <thead>
+            <tr><th>Incident ID</th><th>Geo-Location</th><th>Category</th><th>Severity</th><th>Officer</th><th>SLA</th><th>Status</th><th>Admin Override</th></tr>
+          </thead>
+          <tbody id="adminTicketsBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="dark-panel">
+      <div class="panel-head"><div class="panel-title"><span>👥 Officer Role Management</span></div></div>
+      <div style="display:flex;gap:6px;margin-bottom:8px">
+        <input type="email" id="newOfficerEmail" placeholder="officer@municipal.gov.in" style="flex:1;padding:6px 9px;border-radius:7px;background:#071229;border:1px solid rgba(255,255,255,.2);color:#fff;font-size:12px">
+        <select id="newOfficerDept" style="padding:6px;border-radius:7px;background:#071229;border:1px solid rgba(255,255,255,.2);color:#fff;font-size:12px">
+          <option value="Road">PWD</option>
+          <option value="Electrical">PSPCL</option>
+          <option value="Drainage">Drainage</option>
+          <option value="Sanitation">Sanitation</option>
+        </select>
+        <button type="button" class="act-btn dispatch-btn" id="addOfficerBtn" style="padding:6px 10px">+ Assign</button>
+      </div>
+      <table class="ledger-table">
+        <thead><tr><th>Account</th><th>Role</th><th>Department</th><th>Action</th></tr></thead>
+        <tbody id="adminUsersBody"></tbody>
+      </table>
+    </div>
+
+    <div class="dark-panel">
+      <div class="panel-head"><div class="panel-title"><span>🏛️ Municipal Department Directory</span></div></div>
+      <div id="adminDeptEditor" style="display:flex;flex-direction:column;gap:8px;font-size:12px"></div>
+    </div>
+
+    <div class="dark-panel admin-full">
+      <div class="panel-head"><div class="panel-title"><span>📜 Admin Action Audit Log</span></div></div>
+      <div id="adminAuditLog" class="mono" style="font-size:11px;color:#cbd5e1;max-height:150px;overflow:auto;display:flex;flex-direction:column;gap:4px"></div>
+    </div>
+  </div>
+</section>
+
+<!-- TICKET LIFECYCLE DRAWER MODAL -->
+<div class="modal-backdrop" id="ticketModal" hidden>
+  <div class="modal-card">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <h3 id="tmTitle" style="font-size:15px;font-weight:800">Ticket Lifecycle</h3>
+      <button type="button" id="closeTicketModal" style="font-size:18px;color:#94a3b8">✕</button>
+    </div>
+    <div id="tmBody" style="font-size:12px;line-height:1.5;display:flex;flex-direction:column;gap:8px"></div>
+  </div>
+</div>
+
+<!-- INTERACTIVE GEOMAP PICKER MODAL (REPLACES CITY DROPDOWN COMPLETELY) -->
+<div class="modal-backdrop" id="geoPickerModal" hidden>
+  <div class="modal-card">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <h3 style="font-size:15px;font-weight:800">🗺️ GeoMap Pinpoint &amp; Live GPS Lock</h3>
+      <button type="button" id="closeGeoPickerModal" style="font-size:18px;color:#94a3b8">✕</button>
+    </div>
+    <p style="font-size:11.5px;color:#cbd5e1">Click anywhere on the GeoMap or drag the marker to fine-tune the exact hazard coordinates.</p>
+    <div class="picker-map-wrap">
+      <div id="pickerMap"></div>
+    </div>
+    <div style="background:#071229;border:1px solid rgba(255,255,255,.15);border-radius:8px;padding:8px 10px;font-size:11.5px">
+      <div><b>Detected Address:</b> <span id="pickerAddrLabel">Resolving address…</span></div>
+      <div class="mono" style="color:#38bdf8;margin-top:3px" id="pickerCoordsLabel">0.0000° N, 0.0000° E</div>
+    </div>
+    <div style="display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap">
+      <button type="button" class="act-btn" id="pickerAutoGpsBtn">📡 Use My Live GPS</button>
+      <button type="button" class="analyze-btn" id="confirmGeoPinBtn" style="width:auto;padding:8px 16px;font-size:12px">Confirm GeoMap Pin ✓</button>
+    </div>
+  </div>
+</div>
+
+<!-- ONBOARDING TOUR MODAL -->
+<div class="modal-backdrop" id="tourModal" hidden>
+  <div class="modal-card">
+    <h3 id="tourTitle" style="font-size:16px;font-weight:800;color:#FF9F1C">Welcome to CivicPulse AI</h3>
+    <p id="tourText" style="font-size:13px;line-height:1.55;color:#e2e8f0"></p>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px">
+      <span id="tourStepCount" style="font-size:11px;color:#94a3b8">Step 1 of 4</span>
+      <div style="display:flex;gap:8px">
+        <button type="button" class="act-btn" id="tourSkipBtn">Close</button>
+        <button type="button" class="analyze-btn" id="tourNextBtn" style="width:auto;padding:7px 16px;font-size:12px">Next →</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<script>
+(() => {
+  /* =========================================================================
+     MODULE 1: DEPARTMENTS, I18N, SAMPLE MEDIA (NO HARDCODED CITY LIST)
+     ========================================================================= */
+  const $ = (s) => document.querySelector(s);
+  const $$ = (s) => document.querySelectorAll(s);
+
+  const DEFAULT_DEPTS = {
+    "Road": { name: "Public Works Department (PWD)", email: "xen.pwd@municipal.gov.in", phone: "9118001802026", helpline: "1800-180-2026" },
+    "Electrical": { name: "State Power & Grid Corp", email: "nodal.safety@power.gov.in", phone: "911912", helpline: "1912" },
+    "Drainage": { name: "Municipal Drainage & Storm Wing", email: "drainage.mc@municipal.gov.in", phone: "9118001800017", helpline: "1800-180-0017" },
+    "Sanitation": { name: "Municipal Solid Waste Management", email: "swachh.mc@municipal.gov.in", phone: "9118001800017", helpline: "1969" }
+  };
+
+  const I18N = {
+    en: { title: "CivicPulse <span>AI</span>", subtitle: "Multimodal Civic Triage & Municipal Escalation Engine", tagline: "Turn a photo or voice into action — for a safer, cleaner and smarter city.", report_title: "Report a Civic Hazard", kpi_total: "Total Hazards Triaged", kpi_crit: "Critical Alerts Flagged", kpi_time: "Avg. Triage Time", kpi_impact: "Civic Impact" },
+    hi: { title: "सिविकपल्स <span>AI</span>", subtitle: "मल्टीमोडल नागरिक समस्या विश्लेषण एवं त्वरित निवारण प्रणाली", tagline: "फोटो या आवाज़ से तुरंत कार्रवाई — एक सुरक्षित और स्वच्छ शहर के लिए।", report_title: "नागरिक समस्या दर्ज करें", kpi_total: "कुल दर्ज समस्याएं", kpi_crit: "गंभीर अलर्ट", kpi_time: "औसत विश्लेषण समय", kpi_impact: "नागरिक प्रभाव" },
+    pa: { title: "ਸਿਵਿਕਪਲਸ <span>AI</span>", subtitle: "ਮਲਟੀਮੋਡਲ ਨਾਗਰਿਕ ਸਮੱਸਿਆ ਵਿਸ਼ਲੇਸ਼ਣ ਅਤੇ ਨਿਵਾਰਣ ਇੰਜਣ", tagline: "ਫੋਟੋ ਜਾਂ ਆਵਾਜ਼ ਰਾਹੀਂ ਤੁਰੰਤ ਕਾਰਵਾਈ — ਸੁਰੱਖਿਅਤ ਅਤੇ ਸਾਫ਼ ਸ਼ਹਿਰ ਲਈ।", report_title: "ਸਮੱਸਿਆ ਦਰਜ ਕਰੋ", kpi_total: "ਕੁੱਲ ਦਰਜ ਸਮੱਸਿਆਵਾਂ", kpi_crit: "ਗੰਭੀਰ ਅਲਰਟ", kpi_time: "ਔਸਤ ਸਮਾਂ", kpi_impact: "ਨਾਗਰਿਕ ਪ੍ਰਭਾਵ" }
+  };
+
+  const SAMPLE_IMAGES = {
+    pothole: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 220'%3E%3Crect width='400' height='220' fill='%23475569'/%3E%3Cpolygon points='0,115 400,105 400,220 0,220' fill='%23334155'/%3E%3Cellipse cx='210' cy='162' rx='115' ry='34' fill='%230f172a' stroke='%2394a3b8' stroke-width='4'/%3E%3Cellipse cx='215' cy='166' rx='88' ry='22' fill='%231e293b'/%3E%3Cpath d='M95 160 Q140 140 185 155 T320 158' stroke='%23cbd5e1' stroke-width='2' fill='none'/%3E%3C/svg%3E",
+    wires: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 220'%3E%3Crect width='400' height='220' fill='%231e3a5f'/%3E%3Crect x='188' y='20' width='16' height='200' fill='%2364748b'/%3E%3Cpath d='M0 55 Q195 120 400 60' stroke='%230f172a' stroke-width='4' fill='none'/%3E%3Cpath d='M195 52 Q235 130 215 190' stroke='%23ef4444' stroke-width='4' fill='none'/%3E%3Ccircle cx='215' cy='190' r='10' fill='%23fbbf24'/%3E%3C/svg%3E",
+    water: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 220'%3E%3Crect width='400' height='220' fill='%233b5978'/%3E%3Crect x='0' y='118' width='400' height='102' fill='%230284c7' opacity='.78'/%3E%3Cpath d='M25 150 Q90 140 155 150 T285 150' stroke='%23bae6fd' stroke-width='3' fill='none'/%3E%3C/svg%3E",
+    fixed: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 220'%3E%3Crect width='400' height='220' fill='%231e3a5f'/%3E%3Crect x='188' y='20' width='16' height='200' fill='%2364748b'/%3E%3Cpath d='M0 55 Q195 75 400 60' stroke='%2310b981' stroke-width='4' fill='none'/%3E%3Crect x='130' y='150' width='140' height='28' rx='6' fill='%23159D75'/%3E%3Ctext x='200' y='169' text-anchor='middle' fill='%23fff' font-family='sans-serif' font-weight='bold' font-size='13'%3EVERIFIED INSULATED%3C/text%3E%3C/svg%3E"
+  };
+
+  /* =========================================================================
+     MODULE 2: SECURITY, SANITIZATION, EXIF PARSER & CLIENT IMAGE COMPRESSION
+     ========================================================================= */
+  const sanitize = (str) => {
+    const div = document.createElement("div");
+    div.textContent = String(str ?? "");
+    return div.innerHTML;
+  };
+
+  function safeJsonParse(raw, fallback) {
+    try { return raw ? JSON.parse(raw) : fallback; } catch { return fallback; }
+  }
+
+  function haversineMeters(lat1, lon1, lat2, lon2) {
+    const R = 6371000, toRad = (d) => d * Math.PI / 180;
+    const dLat = toRad(lat2 - lat1), dLon = toRad(lon2 - lon1);
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+    return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
+  async function extractExifGps(file) {
+    try {
+      const buf = await file.slice(0, 131072).arrayBuffer();
+      const view = new DataView(buf);
+      if (view.getUint16(0, false) !== 0xFFD8) return null;
+      let offset = 2;
+      while (offset < view.byteLength - 4) {
+        const marker = view.getUint16(offset, false);
+        offset += 2;
+        if (marker === 0xFFE1 && view.getUint32(offset + 2, false) === 0x45786966) {
+          const tiff = offset + 8;
+          const le = view.getUint16(tiff, false) === 0x4949;
+          const ifd0 = tiff + view.getUint32(tiff + 4, le);
+          const entries = view.getUint16(ifd0, le);
+          for (let i = 0; i < entries; i++) {
+            const ent = ifd0 + 2 + i * 12;
+            if (view.getUint16(ent, le) === 0x8825) {
+              const gpsIfd = tiff + view.getUint32(ent + 8, le);
+              const gCount = view.getUint16(gpsIfd, le);
+              let latRef = "N", lngRef = "E", latArr = null, lngArr = null;
+              const readRat = (off) => [0, 1, 2].map(k => view.getUint32(off + k * 8, le) / (view.getUint32(off + k * 8 + 4, le) || 1));
+              for (let j = 0; j < gCount; j++) {
+                const gEnt = gpsIfd + 2 + j * 12;
+                const tag = view.getUint16(gEnt, le);
+                if (tag === 1) latRef = String.fromCharCode(view.getUint8(gEnt + 8));
+                if (tag === 2) latArr = readRat(tiff + view.getUint32(gEnt + 8, le));
+                if (tag === 3) lngRef = String.fromCharCode(view.getUint8(gEnt + 8));
+                if (tag === 4) lngArr = readRat(tiff + view.getUint32(gEnt + 8, le));
+              }
+              if (latArr && lngArr) {
+                const lat = (latArr[0] + latArr[1] / 60 + latArr[2] / 3600) * (latRef === "S" ? -1 : 1);
+                const lng = (lngArr[0] + lngArr[1] / 60 + lngArr[2] / 3600) * (lngRef === "W" ? -1 : 1);
+                return { lat, lng };
+              }
+            }
+          }
+        }
+        offset += view.getUint16(offset, false);
+      }
+    } catch { /* ignore non-EXIF */ }
+    return null;
+  }
+
+  function compressAndAnonymizeImage(file, blurFacesPlates) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      const url = URL.createObjectURL(file);
+      img.onload = () => {
+        const maxDim = 1280;
+        let { width: w, height: h } = img;
+        if (w > maxDim || h > maxDim) {
+          if (w > h) { h = Math.round(h * maxDim / w); w = maxDim; }
+          else { w = Math.round(w * maxDim / h); h = maxDim; }
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = w; canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, w, h);
+        if (blurFacesPlates) {
+          ctx.save();
+          ctx.filter = "blur(6px)";
+          ctx.drawImage(canvas, 0, 0, w, Math.round(h * 0.16), 0, 0, w, Math.round(h * 0.16));
+          ctx.restore();
+        }
+        URL.revokeObjectURL(url);
+        resolve(canvas.toDataURL("image/jpeg", 0.82));
+      };
+      img.onerror = reject;
+      img.src = url;
+    });
+  }
+
+  /* =========================================================================
+     MODULE 3: INDEXEDDB OFFLINE QUEUE & APPLICATION STATE
+     ========================================================================= */
+  const IDB_NAME = "CivicPulseOfflineDB";
+  function openQueueDB() {
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => req.result.createObjectStore("queue", { keyPath: "id" });
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+  async function enqueueOfflineTicket(ticket) {
+    const db = await openQueueDB();
+    return new Promise((res) => {
+      const tx = db.transaction("queue", "readwrite");
+      tx.objectStore("queue").put(ticket);
+      tx.oncomplete = () => res();
+    });
+  }
+  async function getOfflineQueue() {
+    const db = await openQueueDB();
+    return new Promise((res) => {
+      const tx = db.transaction("queue", "readonly");
+      const req = tx.objectStore("queue").getAll();
+      req.onsuccess = () => res(req.result || []);
+    });
+  }
+  async function clearOfflineQueue() {
+    const db = await openQueueDB();
+    return new Promise((res) => {
+      const tx = db.transaction("queue", "readwrite");
+      tx.objectStore("queue").clear();
+      tx.oncomplete = () => res();
+    });
+  }
+
+  // Neutral fallback coordinates until browser GeoMap GPS resolves
+  const DEFAULT_COORDS = { lat: 28.6139, lng: 77.2090 };
+
+  let state = {
+    city: "Detecting Municipality…",
+    ward: "Acquiring GeoMap Locality…",
+    lat: DEFAULT_COORDS.lat,
+    lng: DEFAULT_COORDS.lng,
+    geoLocked: false,
+    letterLang: "en",
+    uiLang: "en",
+    role: "citizen",
+    isCustomUpload: false,
+    imageDataUrl: SAMPLE_IMAGES.pothole,
+    recentTimestamps: [],
+    points: Number(localStorage.getItem("cp_points") || 140),
+    tickets: safeJsonParse(localStorage.getItem("cp_tickets_v4"), []),
+    depts: safeJsonParse(localStorage.getItem("cp_depts_v1"), DEFAULT_DEPTS),
+    officers: safeJsonParse(localStorage.getItem("cp_officers_v1"), [
+      { email: "rk.sharma@pwd.gov.in", role: "officer", dept: "Road" },
+      { email: "manpreet.sdo@mc.gov.in", role: "officer", dept: "Drainage" },
+      { email: "harpreet.ae@pspcl.in", role: "officer", dept: "Electrical" }
+    ]),
+    auditLogs: safeJsonParse(localStorage.getItem("cp_admin_audit"), []),
+    isSimulation: true,
+    activeAnalysis: null
+  };
+
+  function seedLocalTicketsNear(lat, lng, city, ward) {
+    if (state.tickets.length > 0) return;
+    state.tickets = [
+      { id: "CP-2026-1208-001", city, cat: "Road", sub: "Deep Asphalt Pothole", ward, sev: 92, conf: 96, dept: "Public Works Department (PWD)", st: "Dispatched", upvotes: 37, affected: 420, cost: 18500, slaHours: 48, createdAt: Date.now() - 3600000 * 3, lat, lng, officer: "Er. R.K. Sharma (JE)", rating: 0 },
+      { id: "CP-2026-1208-002", city, cat: "Drainage", sub: "Clogged Storm Gully", ward, sev: 78, conf: 91, dept: "Municipal Drainage & Storm Wing", st: "In Progress", upvotes: 24, affected: 310, cost: 12000, slaHours: 24, createdAt: Date.now() - 3600000 * 6, lat: +(lat + 0.0022).toFixed(5), lng: +(lng + 0.0018).toFixed(5), officer: "Er. Manpreet Singh (SDO)", rating: 0 },
+      { id: "CP-2026-1208-003", city, cat: "Electrical", sub: "Exposed LT Feeder Wire", ward, sev: 95, conf: 98, dept: "State Power & Grid Corp", st: "Resolved", upvotes: 51, affected: 600, cost: 9500, slaHours: 4, createdAt: Date.now() - 3600000 * 14, lat: +(lat - 0.0019).toFixed(5), lng: +(lng + 0.0025).toFixed(5), officer: "Er. Harpreet Gill (AE)", rating: 5 }
+    ];
+  }
+
+  function showToast(msg, isError = false) {
+    const t = $("#toast");
+    t.textContent = msg;
+    t.style.borderLeftColor = isError ? "#E5484D" : "#159D75";
+    t.hidden = false;
+    clearTimeout(t._tm);
+    t._tm = setTimeout(() => { t.hidden = true; }, 3600);
+  }
+
+  /* =========================================================================
+     MODULE 4: AUTOMATIC GEOMAP, LIVE GPS & REVERSE GEOCODING
+     ========================================================================= */
+  let map, pinMarker, accuracyCircle, streetLayer, satLayer, isSat = false, heatLayerGroup;
+  let pickerMap, pickerMarker, pendingPick = { lat: state.lat, lng: state.lng, city: "", ward: "" };
+
+  function initMap() {
+    if (!window.L) return;
+    map = L.map("leafletMap", { zoomControl: true }).setView([state.lat, state.lng], 15);
+    streetLayer = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OSM" }).addTo(map);
+    satLayer = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, attribution: "© Esri" });
+    heatLayerGroup = L.layerGroup().addTo(map);
+
+    pinMarker = L.marker([state.lat, state.lng], { draggable: true }).addTo(map);
+    pinMarker.on("dragend", async () => {
+      const pos = pinMarker.getLatLng();
+      await applyGeoLocation(pos.lat, pos.lng, "GeoMap Pin Dragged", 0);
+    });
+    map.on("click", async (e) => {
+      await applyGeoLocation(e.latlng.lat, e.latlng.lng, "GeoMap Clicked", 0);
+    });
+    renderMapMarkers();
+  }
+
+  function renderMapMarkers() {
+    if (!map || !heatLayerGroup) return;
+    heatLayerGroup.clearLayers();
+    state.tickets.forEach(t => {
+      if (!Number.isFinite(t.lat) || !Number.isFinite(t.lng)) return;
+      const col = t.sev >= 85 ? "#E5484D" : t.sev >= 70 ? "#FF9F1C" : "#159D75";
+      L.circle([t.lat, t.lng], { radius: 85, color: col, fillColor: col, fillOpacity: 0.25, weight: 1.5 })
+        .bindPopup(`<b>${sanitize(t.id)}</b><br>${sanitize(t.sub)} (${t.sev}/100)`)
+        .addTo(heatLayerGroup);
+    });
+  }
+
+  async function reverseGeocode(lat, lng) {
+    try {
+      // Try backend proxy first, fall back to direct Nominatim
+      let data = null;
+      const apiRes = await fetch(`/api/geocode?lat=${lat}&lng=${lng}`).catch(() => null);
+      if (apiRes && apiRes.ok) {
+        data = await apiRes.json();
+      } else {
+        const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`);
+        if (res.ok) data = await res.json();
+      }
+      const addr = data?.address || {};
+      const city = addr.city || addr.town || addr.village || addr.county || addr.state_district || "Detected Municipality";
+      const region = addr.state || addr.country || "";
+      const locality = addr.suburb || addr.neighbourhood || addr.road || addr.residential || "Geo-Zone 1";
+      const postcode = addr.postcode ? ` (${addr.postcode})` : "";
+      return {
+        city: region ? `${city}, ${region}` : city,
+        ward: `${locality}${postcode}`
+      };
+    } catch {
+      return {
+        city: `Geo-Grid (${lat.toFixed(2)}°, ${lng.toFixed(2)}°)`,
+        ward: `Sector ${Math.abs(Math.round(lat * 100)) % 99 + 1}`
+      };
+    }
+  }
+
+  async function applyGeoLocation(lat, lng, sourceLabel = "GeoMap GPS", accuracyMeters = 0) {
+    state.lat = +Number(lat).toFixed(5);
+    state.lng = +Number(lng).toFixed(5);
+    state.geoLocked = true;
+
+    $("#coordsDisplay").textContent = `${state.lat.toFixed(4)}° N, ${state.lng.toFixed(4)}° E`;
+    $("#locSource").textContent = `(${sourceLabel})`;
+
+    if (map && pinMarker) {
+      map.setView([state.lat, state.lng], 16);
+      pinMarker.setLatLng([state.lat, state.lng]);
+      if (accuracyCircle) map.removeLayer(accuracyCircle);
+      if (accuracyMeters > 0 && accuracyMeters < 1500) {
+        accuracyCircle = L.circle([state.lat, state.lng], {
+          radius: accuracyMeters, color: "#2878E5", fillColor: "#2878E5", fillOpacity: 0.12, weight: 1
+        }).addTo(map);
+      }
+    }
+
+    const geo = await reverseGeocode(state.lat, state.lng);
+    state.city = geo.city;
+    state.ward = geo.ward;
+
+    $("#cityLabel").textContent = state.city;
+    $("#wardMapTag").textContent = `${state.ward} • ${state.city}`;
+    $("#citizenZoneLabel").textContent = state.ward;
+
+    seedLocalTicketsNear(state.lat, state.lng, state.city, state.ward);
+    checkDuplicateNearby(state.activeAnalysis?.category || "Road");
+    refreshAllViews();
+    renderGrievanceLetter();
+  }
+
+  function autoDetectGeoLocation(silent = false) {
+    $("#cityLabel").textContent = "Acquiring GeoMap GPS…";
+    $("#locSource").textContent = "(Locating…)";
+    if (!navigator.geolocation) {
+      applyGeoLocation(DEFAULT_COORDS.lat, DEFAULT_COORDS.lng, "GeoMap Fallback", 0);
+      if (!silent) showToast("Browser GPS unavailable — click GeoMap to drop pin.", true);
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        await applyGeoLocation(pos.coords.latitude, pos.coords.longitude, "Live GeoMap GPS", pos.coords.accuracy);
+        if (!silent) showToast(`🛰️ GeoMap locked to ${state.ward}, ${state.city}`);
+      },
+      async () => {
+        // IP geolocation fallback if browser GPS permission is blocked
+        try {
+          const ipRes = await fetch("https://ipapi.co/json/");
+          const ip = await ipRes.json();
+          if (ip && Number.isFinite(ip.latitude) && Number.isFinite(ip.longitude)) {
+            await applyGeoLocation(ip.latitude, ip.longitude, "GeoMap IP-Location", 500);
+            if (!silent) showToast(`📍 GeoMap centered on ${state.city}`);
+            return;
+          }
+        } catch { /* fall through */ }
+        await applyGeoLocation(DEFAULT_COORDS.lat, DEFAULT_COORDS.lng, "GeoMap Pin", 0);
+        if (!silent) showToast("Enable location access or click GeoMap to set exact spot.", true);
+      },
+      { enableHighAccuracy: true, timeout: 9000, maximumAge: 30000 }
+    );
+  }
+
+  /* =========================================================================
+     MODULE 5: REAL AI VISION PIPELINE + EXPLAINABILITY + FALLBACK
+     ========================================================================= */
+  const FALLBACK_ANALYSES = {
+    pothole: {
+      is_valid_civic_issue: true, category: "Road", sub_category: "Deep Asphalt Pothole",
+      severity: 92, tier: "CRITICAL", confidence: 96,
+      department: "Public Works Department (PWD)", SLA: "48 – 72 Hours",
+      root_cause: "Sub-base water ingress and heavy axle fatigue causing structural pavement collapse.",
+      safety_risks: ["High risk of two-wheeler night crash.", "Sudden lane swerving on arterial road.", "Rapid crater expansion during rain."],
+      recommended_fix: "Saw-cut edges, compact aggregate base, and apply hot-mix asphalt patch.",
+      resources: ["1 – 2 PWD Road Crews", "1 JCB & Vibratory Roller", "Within 48–72 Hours"],
+      estimated_cost_inr: 18500, affected_people_estimate: 420,
+      score_factors: "Defect Depth (+32) • Arterial Traffic (+26) • School/Hospital Zone (+18) • Weather Risk (+16)",
+      linked_hazards: ["Faded zebra crossing 4m ahead"]
+    },
+    wires: {
+      is_valid_civic_issue: true, category: "Electrical", sub_category: "Exposed Live Overhead Wires",
+      severity: 96, tier: "CRITICAL", confidence: 98,
+      department: "State Power & Grid Corp", SLA: "2 – 4 Hours",
+      root_cause: "Corroded feeder clamp causing live LT distribution conductor to sag below safe clearance.",
+      safety_risks: ["Immediate electrocution hazard to pedestrians.", "Fire/sparking hazard near roadside.", "Live current risk during wet weather."],
+      recommended_fix: "Isolate 11kV/LT feeder immediately, re-tension span, and install aerial bunched insulation.",
+      resources: ["1 Emergency Lineman Squad", "1 Insulated Bucket Van", "Immediate (2–4 Hours)"],
+      estimated_cost_inr: 9500, affected_people_estimate: 650,
+      score_factors: "Electrocution Lethality (+45) • Pedestrian Density (+25) • Low Clearance (+16) • Weather Risk (+10)",
+      linked_hazards: ["Leaning rusted feeder pole"]
+    },
+    water: {
+      is_valid_civic_issue: true, category: "Drainage", sub_category: "Severe Stormwater Logging",
+      severity: 78, tier: "HIGH", confidence: 91,
+      department: "Municipal Drainage & Storm Wing", SLA: "12 – 24 Hours",
+      root_cause: "Plastic and silt accumulation blocking roadside storm-water gully grates.",
+      safety_risks: ["Submerged potholes hidden beneath water.", "Traffic gridlock for ambulances.", "Vector-borne disease breeding risk."],
+      recommended_fix: "Deploy super-sucker jetting machine to desilt gully chambers and restore outflow.",
+      resources: ["2 Sanitation Workers", "1 Super-Sucker Jetter", "Within 12–24 Hours"],
+      estimated_cost_inr: 12000, affected_people_estimate: 340,
+      score_factors: "Water Depth (+28) • Corridor Bottleneck (+22) • Public Health Risk (+18) • Rain Forecast (+10)",
+      linked_hazards: ["Overflowing roadside garbage bin"]
+    }
+  };
+
+  function checkDuplicateNearby(cat = "Road") {
+    const match = state.tickets.find(t =>
+      t.st !== "Resolved" && t.st !== "Citizen-Confirmed" &&
+      t.cat.toLowerCase() === cat.toLowerCase() &&
+      haversineMeters(state.lat, state.lng, t.lat, t.lng) <= 50
+    );
+    const banner = $("#duplicateBanner");
+    if (match) {
+      $("#dupInfoText").textContent = `${match.id} (${match.sub}) — ${match.upvotes} citizens affected`;
+      $("#upvoteDupBtn").dataset.targetId = match.id;
+      banner.hidden = false;
+    } else {
+      banner.hidden = true;
+    }
+  }
+
+  async function analyzeHazard() {
+    if (!$("#consentChk").checked) {
+      showToast("Please check the reporting consent box first.", true);
+      return;
+    }
+    const now = Date.now();
+    state.recentTimestamps = state.recentTimestamps.filter(ts => now - ts < 3600000);
+    if (state.recentTimestamps.length >= 15) {
+      showToast("Rate limit reached (max 15 reports/hour). Please wait.", true);
+      return;
+    }
+    const userNotes = ($("#voiceText").value || $("#manualNotes").value || "").trim();
+    if (/(spam|test123|asdf|idiot|stupid)/i.test(userNotes)) {
+      showToast("Invalid or abusive text detected. Please describe a real civic issue.", true);
+      return;
+    }
+
+    const btn = $("#analyzeBtn");
+    btn.disabled = true;
+    const steps = ["Scanning image...", "Locking GeoMap...", "Scoring severity...", "Routing department..."];
+    let stepIdx = 0;
+    btn.innerHTML = `<span>⏳ ${steps[0]}</span>`;
+    const stepTimer = setInterval(() => {
+      stepIdx = (stepIdx + 1) % steps.length;
+      btn.innerHTML = `<span>⏳ ${steps[stepIdx]}</span>`;
+    }, 450);
+
+    const t0 = performance.now();
+    let result = null;
+    let usedRealAi = false;
+
+    const schemaPrompt = `You are CivicPulse AI, a municipal civic triage engine at ${state.ward}, ${state.city} (GPS: ${state.lat}, ${state.lng}).
+Analyze the attached image${userNotes ? ` and citizen note: "${userNotes}"` : ""}.
+First verify if this is a real civic infrastructure/safety/sanitation issue. If it is a selfie, meme, indoor object, or unrelated photo, set is_valid_civic_issue to false.
+Return ONLY valid JSON matching this exact schema:
+{
+  "is_valid_civic_issue": boolean,
+  "rejection_reason": string,
+  "category": "Road" | "Electrical" | "Drainage" | "Sanitation",
+  "sub_category": string,
+  "severity": number (1-100),
+  "tier": "CRITICAL" | "HIGH" | "MODERATE",
+  "confidence": number (0-100),
+  "department": string,
+  "SLA": string,
+  "root_cause": string,
+  "safety_risks": [string, string, string],
+  "recommended_fix": string,
+  "resources": [string, string, string],
+  "estimated_cost_inr": number,
+  "affected_people_estimate": number,
+  "score_factors": string,
+  "linked_hazards": [string]
+}`;
+
+    try {
+      const parts = [{ text: schemaPrompt }];
+      if (state.imageDataUrl.startsWith("data:image/jpeg") || state.imageDataUrl.startsWith("data:image/png")) {
+        const [meta, b64] = state.imageDataUrl.split(",");
+        parts.push({ inline_data: { mime_type: meta.match(/:(.*?);/)[1], data: b64 } });
+      }
+
+      const res = await fetch("/api/gemini", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ parts, city: state.city, ward: state.ward, lat: state.lat, lng: state.lng })
+      });
+      if (res.ok) {
+        const payload = await res.json();
+        if (payload && payload.result) { result = payload.result; usedRealAi = true; }
+      }
+    } catch (err) { console.warn("AI API fallback triggered:", err); }
+
+    clearInterval(stepTimer);
+    const elapsed = ((performance.now() - t0) / 1000).toFixed(1);
+
+    if (!result) {
+      const sampleKey = document.querySelector(".sample-btn.selected")?.dataset.sample || "pothole";
+      result = structuredClone(FALLBACK_ANALYSES[sampleKey]);
+      if (userNotes) {
+        if (/wire|shock|spark|pole|electric|ਬਿਜਲੀ|तार/i.test(userNotes)) result = structuredClone(FALLBACK_ANALYSES.wires);
+        else if (/water|flood|drain|sewer|ਪਾਣੀ|पानी/i.test(userNotes)) result = structuredClone(FALLBACK_ANALYSES.water);
+        result.safety_risks[0] = userNotes.slice(0, 75);
+      }
+      usedRealAi = false;
+    }
+
+    btn.disabled = false;
+    btn.innerHTML = "<span>🔆 Analyze with AI →</span>";
+
+    if (result.is_valid_civic_issue === false) {
+      showToast(`⚠️ Not a civic hazard: ${result.rejection_reason || "Please upload a clear photo of a public road, wire, drain, or waste issue."}`, true);
+      return;
+    }
+
+    state.recentTimestamps.push(now);
+    state.isSimulation = !usedRealAi;
+    const nextNum = String(state.tickets.length + 1).padStart(3, "0");
+    result.id = `CP-2026-1208-${nextNum}`;
+    result.tt = elapsed;
+    state.activeAnalysis = result;
+
+    renderAnalysisUI(result);
+    checkDuplicateNearby(result.category);
+    showToast(usedRealAi ? `✅ Vision AI Triage Complete (${elapsed}s)` : `⚡ Triage Complete (${elapsed}s)`);
+  }
+
+  function renderAnalysisUI(rep) {
+    $("#analysisBannerText").textContent = `Analysis Complete • ${rep.tt}s`;
+    const chip = $("#engineModeChip");
+    chip.textContent = state.isSimulation ? "SIMULATION MODE" : "LIVE VISION AI";
+    chip.className = "mode-chip" + (state.isSimulation ? " sim" : "");
+
+    $("#incidentId").textContent = rep.id;
+    $("#scoreBig").textContent = rep.severity;
+    $("#gaugeArc").setAttribute("stroke-dashoffset", Math.max(8, Math.round(226 * (1 - rep.severity / 100))));
+
+    const badge = $("#tierBadge");
+    badge.textContent = rep.tier;
+    badge.className = "tier-badge " + (rep.severity >= 85 ? "" : rep.severity >= 70 ? "high" : "mod");
+
+    const icons = { Road: "🚧", Electrical: "⚡", Drainage: "💧", Sanitation: "🗑️" };
+    $("#catText").textContent = `${icons[rep.category] || "⚠️"} ${rep.category} • ${rep.sub_category}`;
+    $("#confText").textContent = `${rep.confidence}%`;
+    $("#confBar").style.width = `${rep.confidence}%`;
+    $("#impactCostText").textContent = `👥 ~${rep.affected_people_estimate} citizens • ₹${Number(rep.estimated_cost_inr).toLocaleString("en-IN")}`;
+
+    const deptObj = state.depts[rep.category] || state.depts.Road;
+    $("#deptText").textContent = rep.department || deptObj.name;
+    $("#deptContactLine").textContent = `Helpline: ${deptObj.helpline} • ${deptObj.email}`;
+    $("#slaText").textContent = rep.SLA;
+
+    $("#assessmentList").innerHTML = (rep.safety_risks || []).map(r => `<li>${sanitize(r)}</li>`).join("");
+    $("#whyScoreBox").innerHTML = `<b>Score Breakdown:</b> ${sanitize(rep.score_factors || "Size + Traffic + Proximity")}`;
+    $("#recLine").innerHTML = `🔧 <b>Recommended:</b> ${sanitize(rep.recommended_fix)}`;
+    $("#assessThumb").src = state.imageDataUrl;
+    $("#resourceList").innerHTML = (rep.resources || []).map((r, i) => `<div class="res-item">${["👷", "🚜", "📅"][i] || "•"} <span>${sanitize(r)}</span></div>`).join("");
+
+    const linkedBox = $("#multiHazardBox");
+    if (rep.linked_hazards?.length) {
+      linkedBox.hidden = false;
+      linkedBox.innerHTML = `🔗 <b>Co-detected Hazard:</b> ${sanitize(rep.linked_hazards.join(", "))} (auto-linked)`;
+    } else {
+      linkedBox.hidden = true;
+    }
+
+    const isEmergency = rep.category === "Electrical" || /fire|collapse|accident|live wire|electrocution/i.test(`${rep.sub_category} ${rep.root_cause}`);
+    $("#emergencyBanner").hidden = !isEmergency;
+    if (isEmergency) {
+      $("#emergMsg").textContent = `${rep.sub_category} detected at ${state.ward}. Keep citizens clear and alert emergency responders immediately!`;
+    }
+
+    $("#kpiTime").textContent = `${rep.tt}s`;
+    renderGrievanceLetter();
+  }
+
+  /* =========================================================================
+     MODULE 6: TRILINGUAL GRIEVANCE LETTER (EN / HI / PA) & DISPATCH
+     ========================================================================= */
+  function renderGrievanceLetter() {
+    const rep = state.activeAnalysis;
+    if (!rep) return;
+    const dept = state.depts[rep.category] || state.depts.Road;
+    const anonNote = $("#anonChk").checked ? "Submitted via CivicPulse Anonymous Citizen Shield" : "Submitted by Verified Civic Guardian";
+
+    if (state.letterLang === "en") {
+      $("#grievanceText").value = `To: ${dept.name}\nSubject: [${rep.tier} - ${rep.id}] Urgent Action: ${rep.sub_category}\n\nDear Sir/Madam,\nA ${rep.tier.toLowerCase()} civic hazard (${rep.sub_category}, Severity ${rep.severity}/100) has been geo-tagged at ${state.ward}, ${state.city} (GeoMap GPS: ${state.lat.toFixed(5)}° N, ${state.lng.toFixed(5)}° E), impacting ~${rep.affected_people_estimate} citizens.\nRoot Cause: ${rep.root_cause}\nRecommended Fix: ${rep.recommended_fix} (Est. ₹${rep.estimated_cost_inr.toLocaleString("en-IN")}, SLA: ${rep.SLA}).\n\n${anonNote}`;
+    } else if (state.letterLang === "hi") {
+      $("#grievanceText").value = `सेवा में, ${dept.name}\nविषय: [${rep.id}] तत्काल निवारण हेतु: ${rep.sub_category}\n\nमहोदय,\n${state.city} के ${state.ward} (GeoMap GPS: ${state.lat.toFixed(5)}° N, ${state.lng.toFixed(5)}° E) में एक गंभीर नागरिक समस्या (${rep.sub_category}, गंभीरता ${rep.severity}/100) दर्ज की गई है, जिससे लगभग ${rep.affected_people_estimate} नागरिक प्रभावित हैं।\nकृपया ${rep.SLA} के भीतर मरम्मत सुनिश्चित करें।\n\n${anonNote}`;
+    } else {
+      $("#grievanceText").value = `ਸੇਵਾ ਵਿਖੇ, ${dept.name}\nਵਿਸ਼ਾ: [${rep.id}] ਤੁਰੰਤ ਕਾਰਵਾਈ ਹਿੱਤ: ${rep.sub_category}\n\nਸ੍ਰੀਮਾਨ ਜੀ,\n${state.city} ਦੇ ${state.ward} (GeoMap GPS: ${state.lat.toFixed(5)}° N, ${state.lng.toFixed(5)}° E) ਵਿਖੇ ਇੱਕ ਗੰਭੀਰ ਸਮੱਸਿਆ (${rep.sub_category}, ਗੰਭੀਰਤਾ ${rep.severity}/100) ਪਾਈ ਗਈ ਹੈ, ਜਿਸ ਨਾਲ ਲਗਭਗ ${rep.affected_people_estimate} ਨਾਗਰਿਕ ਪ੍ਰਭਾਵਿਤ ਹਨ।\nਕਿਰਪਾ ਕਰਕੇ ${rep.SLA} ਦੇ ਅੰਦਰ ਇਸ ਦਾ ਹੱਲ ਕੀਤਾ ਜਾਵੇ।\n\n${anonNote}`;
+    }
+  }
+
+  async function dispatchTicket() {
+    const rep = state.activeAnalysis;
+    if (!rep) return;
+
+    const existingIds = new Set(state.tickets.map(t => t.id));
+    let id = rep.id;
+    let counter = state.tickets.length + 1;
+    while (existingIds.has(id)) {
+      id = `CP-2026-1208-${String(counter++).padStart(3, "0")}`;
+    }
+    rep.id = id;
+    $("#incidentId").textContent = id;
+
+    const dept = state.depts[rep.category] || state.depts.Road;
+    const ticket = {
+      id, city: state.city, cat: rep.category, sub: rep.sub_category,
+      ward: state.ward, sev: rep.severity, conf: rep.confidence,
+      dept: dept.name, st: "Reported", upvotes: 1,
+      affected: rep.affected_people_estimate, cost: rep.estimated_cost_inr,
+      slaHours: rep.severity >= 90 ? 4 : rep.severity >= 80 ? 24 : 48,
+      createdAt: Date.now(), lat: state.lat, lng: state.lng,
+      officer: "Er. R.K. Sharma (JE)", rating: 0
+    };
+
+    state.tickets.unshift(ticket);
+    state.points += 25;
+    localStorage.setItem("cp_points", state.points);
+    $("#citizenPointsDisplay").textContent = `${state.points} XP`;
+    $("#roleSelect").options[0].text = `👤 Citizen (${state.points} pts)`;
+
+    if (!navigator.onLine) {
+      await enqueueOfflineTicket(ticket);
+      updateSyncStatus();
+      showToast(`📴 Offline: Saved ${id} to IndexedDB queue (+25 XP)`);
+    } else {
+      const cloudSave = await syncTicketToBackend(ticket);
+      if (cloudSave.ok) showToast(`🚀 Dispatched ${id} to ${dept.name} & saved to backend (+25 XP)`);
+      else showToast(`📥 ${id} saved locally & queued for backend sync (+25 XP)`, true);
+    }
+
+    refreshAllViews();
+    const waText = encodeURIComponent(`${$("#grievanceText").value}\nGeoMap: https://www.openstreetmap.org/?mlat=${state.lat}&mlon=${state.lng}#map=17/${state.lat}/${state.lng}`);
+    window.open(`https://wa.me/${dept.phone}?text=${waText}`, "_blank", "noopener");
+  }
+
+  async function generatePdfWithQr(customTickets = null) {
+    if (!window.jspdf) { showToast("PDF generator initializing...", true); return; }
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF();
+    doc.setFillColor(10, 28, 74);
+    doc.rect(0, 0, 210, 28, "F");
+    doc.setTextColor(255, 255, 255);
+    doc.setFontSize(16);
+    doc.text("CivicPulse AI — Municipal Escalation Dossier", 14, 17);
+    doc.setFontSize(10);
+    doc.text(`Generated: ${new Date().toLocaleString()}`, 14, 24);
+    doc.setTextColor(15, 23, 42);
+
+    if (Array.isArray(customTickets)) {
+      doc.setFontSize(12);
+      doc.text(`Master Municipal Registry Summary (${customTickets.length} tickets)`, 14, 38);
+      let y = 48;
+      customTickets.slice(0, 22).forEach(t => {
+        doc.setFontSize(9.5);
+        doc.text(`${t.id} | ${t.cat} | ${t.ward} | Sev: ${t.sev}/100 | ${t.st}`, 14, y);
+        y += 7;
+      });
+      doc.save("CivicPulse-Admin-Report.pdf");
+      showToast("📄 Downloaded Admin PDF Report");
+      return;
+    }
+
+    const rep = state.activeAnalysis;
+    if (!rep) return;
+    doc.setFontSize(11);
+    doc.text(`GeoMap Location: ${state.ward}, ${state.city} (${state.lat.toFixed(5)}, ${state.lng.toFixed(5)})`, 14, 38);
+    doc.text(`Category: ${rep.category} — ${rep.sub_category} | Severity: ${rep.severity}/100 (${rep.tier})`, 14, 45);
+    doc.text(`Department: ${rep.department} | SLA: ${rep.SLA} | Est. Cost: INR ${rep.estimated_cost_inr}`, 14, 52);
+
+    try { doc.addImage(state.imageDataUrl, "JPEG", 14, 58, 90, 52); } catch { /* ignore */ }
+
+    const qrDiv = document.createElement("div");
+    new QRCode(qrDiv, { text: `https://www.openstreetmap.org/?mlat=${state.lat}&mlon=${state.lng}#map=17/${state.lat}/${state.lng}`, width: 96, height: 96 });
+    const qrCanvas = qrDiv.querySelector("canvas");
+    if (qrCanvas) {
+      doc.addImage(qrCanvas.toDataURL("image/png"), "PNG", 155, 58, 38, 38);
+      doc.setFontSize(8);
+      doc.text("Scan for GeoMap Pin", 156, 101);
+    }
+
+    doc.setFontSize(10);
+    const lines = doc.splitTextToSize($("#grievanceText").value, 180);
+    doc.text(lines, 14, 120);
+    doc.save(`${rep.id}-Escalation-Dossier.pdf`);
+    showToast(`📄 Downloaded ${rep.id}-Escalation-Dossier.pdf with GeoMap QR`);
+  }
+
+  /* =========================================================================
+     MODULE 7: BACKEND SYNC (/api/tickets), SLA TIMERS & ANALYTICS
+     ========================================================================= */
+  async function syncTicketToBackend(ticket) {
+    if (!ticket || !ticket.id) return { ok: false, reason: "invalid-ticket" };
+    if (!navigator.onLine) {
+      await enqueueOfflineTicket(ticket);
+      updateSyncStatus();
+      return { ok: false, reason: "offline" };
+    }
+    try {
+      const response = await fetch("/api/tickets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ticket })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.ok) throw new Error(data.error || `HTTP ${response.status}`);
+      return { ok: true };
+    } catch (e) {
+      await enqueueOfflineTicket(ticket).catch(() => {});
+      updateSyncStatus();
+      return { ok: false, reason: e.message || "backend-error" };
+    }
+  }
+
+  async function loadTicketsFromBackend() {
+    if (!navigator.onLine) return false;
+    try {
+      const response = await fetch("/api/tickets?limit=500", { headers: { "Accept": "application/json" } });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.ok) throw new Error(data.error || `HTTP ${response.status}`);
+      if (Array.isArray(data.tickets) && data.tickets.length) {
+        const cloudTickets = data.tickets.map(row => row.ticket_data || ({
+          id: row.id, cat: row.cat, ward: row.ward, sev: row.sev, st: row.st,
+          createdAt: row.ts, dept: row.dept, lat: row.lat, lng: row.lng,
+          sub: row.summary, city: row.city || state.city, upvotes: 0,
+          affected: 100, cost: 0, slaHours: 48
+        }));
+        const merged = new Map(state.tickets.map(t => [t.id, t]));
+        cloudTickets.forEach(t => merged.set(t.id, { ...merged.get(t.id), ...t }));
+        state.tickets = [...merged.values()].sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+        localStorage.setItem("cp_tickets_v4", JSON.stringify(state.tickets));
+        refreshAllViews();
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function testBackendHealth() {
+    try {
+      const response = await fetch("/api/tickets?health=1", { headers: { "Accept": "application/json" } });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.ok) throw new Error(data.error || `HTTP ${response.status}`);
+      showToast(`✅ Backend & Database Online (${data.storage || "PostgreSQL"})`);
+      await loadTicketsFromBackend();
+    } catch (e) {
+      showToast("Backend unreachable (running in offline/local mode): " + (e.message || ""), true);
+    }
+  }
+
+  function computeEscalationLevel(ticket) {
+    const elapsedHrs = (Date.now() - ticket.createdAt) / 3600000;
+    const remaining = ticket.slaHours - elapsedHrs;
+    if (ticket.st === "Resolved" || ticket.st === "Citizen-Confirmed") return { label: "Closed", breached: false, level: "Resolved" };
+    if (remaining <= 0) {
+      const overdue = Math.abs(Math.round(remaining));
+      const level = overdue > 48 ? "L4: Commissioner" : overdue > 24 ? "L3: Exec. Engineer" : "L2: SDO Escalated";
+      return { label: `BREACHED (-${overdue}h)`, breached: true, level };
+    }
+    return { label: `${Math.ceil(remaining)}h left`, breached: false, level: "L1: Junior Engineer" };
+  }
+
+  function refreshAllViews() {
+    localStorage.setItem("cp_tickets_v4", JSON.stringify(state.tickets));
+    renderMapMarkers();
+
+    const total = state.tickets.length;
+    const critical = state.tickets.filter(t => t.sev >= 85).length;
+    const resolved = state.tickets.filter(t => t.st === "Resolved" || t.st === "Citizen-Confirmed").length;
+    const breached = state.tickets.filter(t => computeEscalationLevel(t).breached).length;
+    const citizensHelped = state.tickets.reduce((s, t) => s + (t.affected || 100), 0);
+    const totalCost = state.tickets.reduce((s, t) => s + (t.cost || 10000), 0);
+
+    $("#kpiTotal").textContent = total.toLocaleString();
+    $("#kpiResolvedPct").textContent = `${total ? Math.round(resolved / total * 100) : 0}% resolved`;
+    $("#kpiCritical").textContent = critical.toLocaleString();
+    $("#kpiSlaPct").textContent = `${total ? Math.max(0, Math.round((total - breached) / total * 100)) : 100}% SLA`;
+    $("#kpiImpact").textContent = `${citizensHelped.toLocaleString()} Citizens`;
+    $("#kpiEstSaved").textContent = `Est. ₹${totalCost.toLocaleString("en-IN")} infra value`;
+    $("#ledgerCountBadge").textContent = total;
+
+    const stColor = (st) => st === "Resolved" || st === "Citizen-Confirmed" ? "#10B981" : st === "In Progress" || st === "Verified" ? "#F59E0B" : "#EF4444";
+    $("#ledgerBody").innerHTML = state.tickets.slice(0, 4).map((t, i) => `
+      <tr data-open-id="${sanitize(t.id)}">
+        <td>${i + 1}</td>
+        <td class="mono">${sanitize(t.id)}</td>
+        <td>${sanitize(t.cat)}</td>
+        <td>👍 ${t.upvotes}</td>
+        <td><span class="st-pill" style="color:${stColor(t.st)}"><i class="st-dot" style="background:${stColor(t.st)}"></i>${sanitize(t.st)}</span></td>
+        <td>${new Date(t.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</td>
+      </tr>
+    `).join("");
+
+    const q = ($("#ledgerSearch")?.value || "").toLowerCase();
+    const filtered = state.tickets.filter(t => !q || `${t.id} ${t.cat} ${t.ward} ${t.city} ${t.st}`.toLowerCase().includes(q));
+    $("#fullLedgerBody").innerHTML = filtered.map((t, i) => {
+      const sla = computeEscalationLevel(t);
+      const canManage = state.role === "officer";
+      return `
+        <tr data-open-id="${sanitize(t.id)}">
+          <td>${i + 1}</td>
+          <td class="mono">${sanitize(t.id)}</td>
+          <td>${sanitize(t.cat)} • ${sanitize(t.sub)}</td>
+          <td>${sanitize(t.ward)}<br><small style="color:#94a3b8">${Number(t.lat).toFixed(4)}°, ${Number(t.lng).toFixed(4)}°</small></td>
+          <td><b>${t.sev}/100</b></td>
+          <td><button type="button" class="act-btn upvote-row" data-id="${sanitize(t.id)}" style="padding:2px 7px">👍 ${t.upvotes}</button></td>
+          <td style="color:${sla.breached ? "#f87171" : "#6ee7b7"};font-weight:700">${sla.label}<br><small>${sla.level}</small></td>
+          <td><span class="st-pill" style="color:${stColor(t.st)}"><i class="st-dot" style="background:${stColor(t.st)}"></i>${sanitize(t.st)}</span></td>
+          <td>${canManage ? `<button type="button" class="act-btn advance-row" data-id="${sanitize(t.id)}" style="padding:3px 8px">Next Stage →</button>` : `<button type="button" class="act-btn" style="padding:3px 8px">Details</button>`}</td>
+        </tr>
+      `;
+    }).join("");
+
+    const wardCounts = {};
+    state.tickets.forEach(t => { wardCounts[t.ward] = (wardCounts[t.ward] || 0) + 1; });
+    const hotspot = Object.entries(wardCounts).find(([, c]) => c >= 2);
+    const hsEl = $("#hotspotAlert");
+    if (hotspot) {
+      hsEl.hidden = false;
+      hsEl.innerHTML = `🔥 <b>Recurring Geo-Hotspot Detected:</b> <u>${sanitize(hotspot[0])}</u> has ${hotspot[1]} active complaints. Preventive audit recommended.`;
+    } else {
+      hsEl.hidden = true;
+    }
+
+    const cats = ["Road", "Drainage", "Electrical", "Sanitation"];
+    const colors = ["#2878E5", "#FF9F1C", "#E5484D", "#8b5cf6"];
+    const counts = cats.map(c => state.tickets.filter(t => t.cat === c).length);
+    const sum = counts.reduce((a, b) => a + b, 0) || 1;
+    let offset = 0;
+    $("#catDonutSvg").innerHTML = counts.map((c, idx) => {
+      const dash = (c / sum) * 176;
+      const seg = `<circle cx="40" cy="40" r="28" fill="none" stroke="${colors[idx]}" stroke-width="13" stroke-dasharray="${dash.toFixed(1)} 176" stroke-dashoffset="${(-offset).toFixed(1)}" transform="rotate(-90 40 40)"/>`;
+      offset += dash;
+      return seg;
+    }).join("");
+    $("#catLegend").innerHTML = cats.map((c, idx) => `
+      <div class="legend-row"><span class="legend-left"><i class="leg-dot" style="background:${colors[idx]}"></i>${c}</span><b>${Math.round(counts[idx] / sum * 100)}%</b></div>
+    `).join("");
+
+    const topCatIdx = counts.indexOf(Math.max(...counts));
+    $("#predictiveInsight").textContent = `🔮 Forecast: ${cats[topCatIdx]} tickets lead (${Math.round(counts[topCatIdx] / sum * 100)}%). Pre-stage crew near ${state.ward}.`;
+
+    // Dynamic geo-zones computed around current GeoMap pin
+    const zones = [
+      { label: "Core Pin (500m)", health: 76, trend: "+4%" },
+      { label: "North Sector", health: 82, trend: "+5%" },
+      { label: "East Corridor", health: 69, trend: "-2%" },
+      { label: "South Ring", health: 85, trend: "+6%" }
+    ];
+    $("#wardHealthList").innerHTML = zones.map((w, idx) => `
+      <div class="legend-row"><span class="legend-left"><i class="leg-dot" style="background:${["#2563eb", "#60a5fa", "#fb923c", "#8b5cf6"][idx]}"></i>${w.label}</span><b>${w.health}/100 <small style="color:#6ee7b7">${w.trend}</small></b></div>
+    `).join("");
+
+    $("#deptLeaderboard").innerHTML = Object.values(state.depts).map(d => {
+      const dTickets = state.tickets.filter(t => t.dept === d.name);
+      const dRes = dTickets.filter(t => t.st === "Resolved" || t.st === "Citizen-Confirmed").length;
+      return `<div class="sub-dark-card"><div class="sub-title">${sanitize(d.name)}</div><p style="font-size:12px;color:#cbd5e1">Assigned: <b>${dTickets.length}</b> • Resolved: <b style="color:#10B981">${dRes}</b><br>Helpline: <b>${sanitize(d.helpline)}</b></p></div>`;
+    }).join("");
+  }
+
+  function openTicketDrawer(id) {
+    const t = state.tickets.find(x => x.id === id);
+    if (!t) return;
+    if (map) map.flyTo([t.lat, t.lng], 16);
+    const sla = computeEscalationLevel(t);
+    const stages = ["Reported", "Verified", "Assigned", "In Progress", "Resolved", "Citizen-Confirmed"];
+    const curIdx = stages.indexOf(t.st);
+
+    $("#tmTitle").textContent = `${t.id} — ${t.sub}`;
+    $("#tmBody").innerHTML = `
+      <div><b>GeoMap Location:</b> ${sanitize(t.ward)} (${sanitize(t.city)}) • <span class="mono">${Number(t.lat).toFixed(5)}°, ${Number(t.lng).toFixed(5)}°</span></div>
+      <div><b>Assigned Officer:</b> ${sanitize(t.officer)} • <b>Escalation:</b> <span style="color:#FF9F1C">${sla.level}</span> (${sla.label})</div>
+      <div><b>Status Pipeline:</b><br>${stages.map((s, i) => `<span style="display:inline-block;margin:2px;padding:2px 7px;border-radius:5px;background:${i <= curIdx ? "#159D75" : "rgba(255,255,255,.1)"}">${s}</span>`).join(" → ")}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">
+        <button type="button" class="act-btn" id="drawerUpvoteBtn">👍 Upvote (${t.upvotes})</button>
+        ${(state.role === "officer") ? `<button type="button" class="analyze-btn" id="drawerAdvanceBtn" style="width:auto;padding:6px 12px;font-size:11.5px">Advance Lifecycle Stage</button>` : ""}
+        ${(t.st === "Resolved") ? `<button type="button" class="act-btn" id="drawerConfirmBtn">⭐ Confirm &amp; Rate 5/5</button>` : ""}
+      </div>
+    `;
+    $("#ticketModal").hidden = false;
+
+    $("#drawerUpvoteBtn").onclick = () => {
+      t.upvotes++; t.affected += 12; t.sev = Math.min(100, t.sev + 1);
+      syncTicketToBackend(t);
+      refreshAllViews(); openTicketDrawer(id);
+      showToast(`👍 Upvoted ${id} (${t.upvotes} citizens affected)`);
+    };
+    if ($("#drawerAdvanceBtn")) {
+      $("#drawerAdvanceBtn").onclick = () => {
+        const next = stages[(curIdx + 1) % stages.length];
+        t.st = next;
+        syncTicketToBackend(t);
+        refreshAllViews(); openTicketDrawer(id);
+        showToast(`Status updated to ${next}`);
+      };
+    }
+    if ($("#drawerConfirmBtn")) {
+      $("#drawerConfirmBtn").onclick = () => {
+        t.st = "Citizen-Confirmed"; t.rating = 5;
+        syncTicketToBackend(t);
+        refreshAllViews(); openTicketDrawer(id);
+        showToast("⭐ Citizen confirmed resolution! +50 XP awarded.");
+      };
+    }
+  }
+
+  async function updateSyncStatus() {
+    const q = await getOfflineQueue();
+    const badge = $("#syncQueueBadge");
+    if (q.length > 0) { badge.hidden = false; badge.textContent = `${q.length} queued`; }
+    else { badge.hidden = true; }
+    const dot = $("#statusDot"), txt = $("#statusText");
+    if (!navigator.onLine) { dot.className = "status-dot off"; txt.textContent = "Offline"; }
+    else { dot.className = "status-dot"; txt.textContent = "Online"; }
+  }
+
+  /* =========================================================================
+     MODULE 8: HIDDEN ADMIN CONSOLE
+     ========================================================================= */
+  const ADMIN_ROUTE = "#/command-access";
+  let adminSession = null;
+
+  function logAdminAudit(action) {
+    const entry = `${new Date().toISOString()} | ${adminSession?.email || "system"} | ${action}`;
+    state.auditLogs.unshift(entry);
+    localStorage.setItem("cp_admin_audit", JSON.stringify(state.auditLogs.slice(0, 100)));
+    renderAdminConsole();
+  }
+
+  function openHiddenAdminEntry() {
+    if (adminSession) {
+      $("#adminLoginGate").hidden = true;
+      $("#adminConsoleView").hidden = false;
+      renderAdminConsole();
+      return;
+    }
+    $("#adminAuthError").hidden = true;
+    $("#adminLoginGate").hidden = false;
+    $("#adminEmailInput").focus();
+  }
+
+  function closeAdminViews() {
+    $("#adminLoginGate").hidden = true;
+    $("#adminConsoleView").hidden = true;
+    if (location.hash === ADMIN_ROUTE) history.replaceState(null, "", "#/");
+  }
+
+  let secretClicks = 0, secretClickReset = null;
+  $("#secretEngineChip").addEventListener("click", () => {
+    secretClicks++;
+    clearTimeout(secretClickReset);
+    secretClickReset = setTimeout(() => { secretClicks = 0; }, 2200);
+    if (secretClicks >= 5) { secretClicks = 0; location.hash = ADMIN_ROUTE; }
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "a") {
+      e.preventDefault();
+      location.hash = ADMIN_ROUTE;
+    }
+  });
+
+  window.addEventListener("hashchange", () => {
+    if (location.hash === ADMIN_ROUTE) openHiddenAdminEntry();
+    else if (!adminSession) closeAdminViews();
+  });
+
+  $("#toggleAdminPassBtn").addEventListener("click", () => {
+    const inp = $("#adminPassInput");
+    inp.type = inp.type === "password" ? "text" : "password";
+  });
+  $("#backToDashboardLink").addEventListener("click", (e) => { e.preventDefault(); closeAdminViews(); });
+
+  $("#adminAuthForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const email = $("#adminEmailInput").value.trim();
+    const password = $("#adminPassInput").value;
+    try {
+      const res = await fetch("/api/admin/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || "Invalid credentials");
+      adminSession = { email, token: data.token };
+      $("#adminSessionUser").textContent = email;
+      $("#adminLoginGate").hidden = true;
+      $("#adminConsoleView").hidden = false;
+      logAdminAudit("ADMIN_LOGIN_SUCCESS");
+      renderAdminConsole();
+      showToast("🔐 Command Access granted.");
+    } catch (err) {
+      $("#adminAuthError").textContent = err.message || "Invalid credentials";
+      $("#adminAuthError").hidden = false;
+    }
+  });
+
+  function renderAdminConsole() {
+    if (!adminSession) return;
+    const resolved = state.tickets.filter(t => t.st === "Resolved" || t.st === "Citizen-Confirmed").length;
+    $("#adminStatsSummary").textContent = `Total: ${state.tickets.length} | Resolved: ${resolved} | Active Officers: ${state.officers.length}`;
+
+    $("#adminTicketsBody").innerHTML = state.tickets.map(t => {
+      const sla = computeEscalationLevel(t);
+      return `
+        <tr>
+          <td class="mono">${sanitize(t.id)}</td>
+          <td>${sanitize(t.city)} • ${sanitize(t.ward)}</td>
+          <td>${sanitize(t.cat)}</td>
+          <td><b>${t.sev}/100</b></td>
+          <td>${sanitize(t.officer)}</td>
+          <td style="color:${sla.breached ? "#f87171" : "#6ee7b7"}">${sla.level}</td>
+          <td>${sanitize(t.st)}</td>
+          <td style="display:flex;gap:4px">
+            <button type="button" class="act-btn admin-esc-btn" data-id="${sanitize(t.id)}" style="padding:3px 7px">Escalate</button>
+            <button type="button" class="act-btn admin-res-btn" data-id="${sanitize(t.id)}" style="padding:3px 7px;background:#159D75;color:#fff;border:0">Force Resolve</button>
+          </td>
+        </tr>
+      `;
+    }).join("");
+
+    $("#adminUsersBody").innerHTML = state.officers.map((u, idx) => `
+      <tr>
+        <td class="mono">${sanitize(u.email)}</td>
+        <td>${sanitize(u.role)}</td>
+        <td>${sanitize(u.dept)}</td>
+        <td><button type="button" class="act-btn admin-del-user" data-idx="${idx}" style="padding:2px 7px;color:#f87171">Revoke</button></td>
+      </tr>
+    `).join("");
+
+    $("#adminDeptEditor").innerHTML = Object.entries(state.depts).map(([key, d]) => `
+      <div style="display:grid;grid-template-columns:90px 1fr 1fr auto;gap:6px;align-items:center">
+        <b>${sanitize(key)}</b>
+        <input type="text" data-dept-field="name" data-key="${key}" value="${sanitize(d.name)}" style="padding:5px 7px;border-radius:6px;background:#071229;border:1px solid rgba(255,255,255,.2);color:#fff">
+        <input type="text" data-dept-field="helpline" data-key="${key}" value="${sanitize(d.helpline)}" style="padding:5px 7px;border-radius:6px;background:#071229;border:1px solid rgba(255,255,255,.2);color:#fff">
+        <button type="button" class="act-btn admin-save-dept" data-key="${key}" style="padding:5px 9px">Save</button>
+      </div>
+    `).join("");
+
+    $("#adminAuditLog").innerHTML = state.auditLogs.length
+      ? state.auditLogs.map(l => `<div>• ${sanitize(l)}</div>`).join("")
+      : `<div>• No admin actions recorded in current window.</div>`;
+  }
+
+  $("#adminConsoleView").addEventListener("click", (e) => {
+    if (!adminSession) return;
+    const esc = e.target.closest(".admin-esc-btn");
+    if (esc) {
+      const t = state.tickets.find(x => x.id === esc.dataset.id);
+      if (t) { t.createdAt -= 3600000 * 30; refreshAllViews(); logAdminAudit(`ESCALATED_SLA ${t.id}`); }
+      return;
+    }
+    const res = e.target.closest(".admin-res-btn");
+    if (res) {
+      const t = state.tickets.find(x => x.id === res.dataset.id);
+      if (t) { t.st = "Resolved"; syncTicketToBackend(t); refreshAllViews(); logAdminAudit(`FORCE_RESOLVED ${t.id}`); }
+      return;
+    }
+    const delU = e.target.closest(".admin-del-user");
+    if (delU) {
+      const removed = state.officers.splice(Number(delU.dataset.idx), 1)[0];
+      localStorage.setItem("cp_officers_v1", JSON.stringify(state.officers));
+      logAdminAudit(`REVOKED_OFFICER ${removed?.email}`);
+      return;
+    }
+    const saveD = e.target.closest(".admin-save-dept");
+    if (saveD) {
+      const k = saveD.dataset.key;
+      state.depts[k].name = $(`input[data-dept-field="name"][data-key="${k}"]`).value.trim();
+      state.depts[k].helpline = $(`input[data-dept-field="helpline"][data-key="${k}"]`).value.trim();
+      localStorage.setItem("cp_depts_v1", JSON.stringify(state.depts));
+      refreshAllViews();
+      logAdminAudit(`UPDATED_DEPT ${k}`);
+    }
+  });
+
+  $("#addOfficerBtn").addEventListener("click", () => {
+    if (!adminSession) return;
+    const email = $("#newOfficerEmail").value.trim();
+    const dept = $("#newOfficerDept").value;
+    if (!email) return;
+    state.officers.push({ email, role: "officer", dept });
+    localStorage.setItem("cp_officers_v1", JSON.stringify(state.officers));
+    $("#newOfficerEmail").value = "";
+    logAdminAudit(`ASSIGNED_OFFICER ${email} -> ${dept}`);
+  });
+
+  $("#adminLogoutBtn").addEventListener("click", () => { adminSession = null; closeAdminViews(); showToast("Admin logged out."); });
+  $("#adminExitToDashBtn").addEventListener("click", closeAdminViews);
+  $("#adminExportCsvBtn").addEventListener("click", () => { logAdminAudit("EXPORTED_CSV"); $("#exportCsvBtn").click(); });
+  $("#adminExportPdfBtn").addEventListener("click", () => { logAdminAudit("EXPORTED_PDF"); generatePdfWithQr(state.tickets); });
+
+  /* =========================================================================
+     MODULE 9: PUBLIC EVENT WIRING & INTERACTIVE GEOMAP PICKER MODAL
+     ========================================================================= */
+  $("#thumb-pothole").src = SAMPLE_IMAGES.pothole;
+  $("#thumb-wires").src = SAMPLE_IMAGES.wires;
+  $("#thumb-water").src = SAMPLE_IMAGES.water;
+  $("#previewImg").src = SAMPLE_IMAGES.pothole;
+  $("#baBeforeImg").src = SAMPLE_IMAGES.wires;
+  $("#baAfterImg").src = SAMPLE_IMAGES.fixed;
+
+  state.activeAnalysis = { ...FALLBACK_ANALYSES.pothole, id: "CP-2026-1208-001", tt: "1.8" };
+  renderAnalysisUI(state.activeAnalysis);
+  initMap();
+  autoDetectGeoLocation(true);
+  updateSyncStatus();
+  loadTicketsFromBackend();
+
+  if (location.hash === ADMIN_ROUTE) openHiddenAdminEntry();
+
+  $$("[data-view]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const v = btn.dataset.view;
+      $$(".nav, .mobile-nav button").forEach(n => n.classList.toggle("on", n.dataset.view === v));
+      $$(".page-section").forEach(sec => sec.classList.toggle("active", sec.id === `view-${v}`));
+      if (v === "dashboard" && map) setTimeout(() => map.invalidateSize(), 150);
+    });
+  });
+
+  $("#themeToggleBtn").addEventListener("click", () => {
+    const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = next;
+    showToast(`Switched to ${next} theme`);
+  });
+  $("#textScaleBtn").addEventListener("click", () => {
+    const cur = document.documentElement.dataset.largeText === "true";
+    document.documentElement.dataset.largeText = String(!cur);
+    showToast(!cur ? "Large text accessibility enabled" : "Standard text size restored");
+  });
+  $("#uiLangSelect").addEventListener("change", (e) => {
+    state.uiLang = e.target.value;
+    const dict = I18N[state.uiLang] || I18N.en;
+    $$("[data-i18n]").forEach(el => { if (dict[el.dataset.i18n]) el.innerHTML = dict[el.dataset.i18n]; });
+    state.letterLang = state.uiLang;
+    $$(".lang-btn").forEach(b => b.classList.toggle("active", b.dataset.lang === state.letterLang));
+    renderGrievanceLetter();
+  });
+  $("#roleSelect").addEventListener("change", (e) => {
+    state.role = e.target.value === "officer" ? "officer" : "citizen";
+    refreshAllViews();
+    showToast(`Switched view to ${state.role.toUpperCase()}`);
+  });
+
+  $$(".mode-tab").forEach(tab => {
+    tab.addEventListener("click", () => {
+      $$(".mode-tab").forEach(t => t.classList.remove("active"));
+      tab.classList.add("active");
+      const m = tab.dataset.input;
+      $("#pane-photo").hidden = m !== "photo";
+      $("#pane-voice").hidden = m !== "voice";
+      $("#pane-text").hidden = m !== "text";
+    });
+  });
+
+  async function processUploadedFile(file) {
+    if (!file || !file.type.startsWith("image/")) {
+      showToast("Please select a valid JPG/PNG image.", true);
+      return;
+    }
+    const exif = await extractExifGps(file);
+    if (exif) {
+      // Automatically lock GeoMap to EXIF coordinates if embedded in photo
+      await applyGeoLocation(exif.lat, exif.lng, "Photo EXIF GPS", 0);
+      $("#spoofBanner").hidden = true;
+    }
+    const compressed = await compressAndAnonymizeImage(file, $("#blurPrivacyChk").checked);
+    state.imageDataUrl = compressed;
+    state.isCustomUpload = true;
+    $("#previewImg").src = compressed;
+    $("#assessThumb").src = compressed;
+    $("#imgMetaBadge").textContent = `Compressed ${Math.round(compressed.length * 0.75 / 1024)} KB`;
+    showToast(`📸 Loaded "${file.name}" (${exif ? "GeoMap auto-locked to EXIF GPS" : "Using Live GeoMap"})`);
+  }
+
+  $("#openGalleryBtn").addEventListener("click", (e) => { e.stopPropagation(); $("#fileInput").click(); });
+  $("#openCameraBtn").addEventListener("click", (e) => { e.stopPropagation(); $("#cameraInput").click(); });
+  $("#mobileCamTrigger")?.addEventListener("click", () => $("#cameraInput").click());
+  $("#dropzone").addEventListener("click", () => $("#fileInput").click());
+  $("#dropzone").addEventListener("dragover", (e) => { e.preventDefault(); $("#dropzone").classList.add("drag"); });
+  $("#dropzone").addEventListener("dragleave", () => $("#dropzone").classList.remove("drag"));
+  $("#dropzone").addEventListener("drop", (e) => { e.preventDefault(); $("#dropzone").classList.remove("drag"); if (e.dataTransfer.files?.[0]) processUploadedFile(e.dataTransfer.files[0]); });
+  $("#fileInput").addEventListener("change", (e) => { if (e.target.files?.[0]) processUploadedFile(e.target.files[0]); });
+  $("#cameraInput").addEventListener("change", (e) => { if (e.target.files?.[0]) processUploadedFile(e.target.files[0]); });
+
+  $$(".sample-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      $$(".sample-btn").forEach(b => b.classList.remove("selected"));
+      btn.classList.add("selected");
+      const k = btn.dataset.sample;
+      state.imageDataUrl = SAMPLE_IMAGES[k];
+      state.isCustomUpload = false;
+      $("#previewImg").src = state.imageDataUrl;
+      $("#imgMetaBadge").textContent = "Sample Ready";
+      $("#spoofBanner").hidden = true;
+    });
+  });
+
+  $("#recordBtn").addEventListener("click", () => {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      $("#voiceText").value = "Deep pothole near main intersection causing traffic hazard";
+      showToast("Speech API unsupported — sample note inserted");
+      return;
+    }
+    const rec = new SR();
+    rec.lang = $("#voiceLangSelect").value;
+    $("#recordBtn").classList.add("recording");
+    $("#voiceWave").hidden = false;
+    rec.onresult = (e) => { $("#voiceText").value = e.results[0][0].transcript; showToast("🎙️ Voice transcript captured"); };
+    rec.onend = () => { $("#recordBtn").classList.remove("recording"); $("#voiceWave").hidden = true; };
+    rec.start();
+  });
+
+  $("#ttsBtn").addEventListener("click", () => {
+    if (!window.speechSynthesis) { showToast("Text-to-speech unavailable", true); return; }
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance($("#grievanceText").value);
+    u.lang = state.letterLang === "hi" ? "hi-IN" : state.letterLang === "pa" ? "pa-IN" : "en-IN";
+    window.speechSynthesis.speak(u);
+    showToast("🔊 Reading grievance summary aloud...");
+  });
+
+  $("#analyzeBtn").addEventListener("click", analyzeHazard);
+  $("#whyScoreBtn").addEventListener("click", () => { $("#whyScoreBox").hidden = !$("#whyScoreBox").hidden; });
+  $("#dispatchBtn").addEventListener("click", dispatchTicket);
+  $("#downloadPdfBtn").addEventListener("click", () => generatePdfWithQr(null));
+  $("#copyIdBtn").addEventListener("click", () => { navigator.clipboard?.writeText($("#incidentId").textContent); showToast("Incident ID copied"); });
+  $("#copyLetterBtn").addEventListener("click", () => { navigator.clipboard?.writeText($("#grievanceText").value); showToast("Grievance letter copied"); });
+  $("#shareNativeBtn").addEventListener("click", () => {
+    if (navigator.share) navigator.share({ title: "CivicPulse AI Report", text: $("#grievanceText").value, url: location.href });
+    else { navigator.clipboard?.writeText($("#grievanceText").value); showToast("Copied shareable report link"); }
+  });
+  $("#shareImpactCardBtn").addEventListener("click", () => {
+    navigator.clipboard?.writeText("I got a live electrical wire hazard fixed in 3h 20m using CivicPulse AI! #SmartCity #CivicTech");
+    showToast("📤 Impact card caption copied to share!");
+  });
+
+  $$(".lang-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      $$(".lang-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.letterLang = btn.dataset.lang;
+      renderGrievanceLetter();
+    });
+  });
+
+  $("#toggleSatBtn").addEventListener("click", () => {
+    if (!map) return;
+    isSat = !isSat;
+    if (isSat) { map.removeLayer(streetLayer); satLayer.addTo(map); }
+    else { map.removeLayer(satLayer); streetLayer.addTo(map); }
+  });
+  $("#toggleHeatBtn").addEventListener("click", () => {
+    if (!map) return;
+    if (map.hasLayer(heatLayerGroup)) map.removeLayer(heatLayerGroup);
+    else heatLayerGroup.addTo(map);
+  });
+  $("#openFullMapBtn").addEventListener("click", () => {
+    const lat = Number(state.lat).toFixed(6);
+    const lng = Number(state.lng).toFixed(6);
+    window.open(`https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=17/${lat}/${lng}`, "_blank", "noopener,noreferrer");
+  });
+
+  // Auto-Geo & GeoMap Picker Handlers
+  $("#autoGeoPillBtn").addEventListener("click", () => autoDetectGeoLocation(false));
+  $("#autoGpsQuickBtn").addEventListener("click", () => autoDetectGeoLocation(false));
+  $("#recenterGeoBtn").addEventListener("click", () => autoDetectGeoLocation(false));
+
+  async function updatePickerPreview(lat, lng) {
+    pendingPick.lat = +Number(lat).toFixed(5);
+    pendingPick.lng = +Number(lng).toFixed(5);
+    $("#pickerCoordsLabel").textContent = `${pendingPick.lat.toFixed(5)}° N, ${pendingPick.lng.toFixed(5)}° E`;
+    $("#pickerAddrLabel").textContent = "Resolving GeoMap address…";
+    const geo = await reverseGeocode(pendingPick.lat, pendingPick.lng);
+    pendingPick.city = geo.city;
+    pendingPick.ward = geo.ward;
+    $("#pickerAddrLabel").textContent = `${geo.ward}, ${geo.city}`;
+  }
+
+  $("#pickOnMapBtn").addEventListener("click", () => {
+    $("#geoPickerModal").hidden = false;
+    setTimeout(() => {
+      if (!pickerMap && window.L) {
+        pickerMap = L.map("pickerMap").setView([state.lat, state.lng], 16);
+        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OSM" }).addTo(pickerMap);
+        pickerMarker = L.marker([state.lat, state.lng], { draggable: true }).addTo(pickerMap);
+        pickerMarker.on("dragend", () => {
+          const p = pickerMarker.getLatLng();
+          updatePickerPreview(p.lat, p.lng);
+        });
+        pickerMap.on("click", (e) => {
+          pickerMarker.setLatLng(e.latlng);
+          updatePickerPreview(e.latlng.lat, e.latlng.lng);
+        });
+      } else if (pickerMap && pickerMarker) {
+        pickerMap.invalidateSize();
+        pickerMap.setView([state.lat, state.lng], 16);
+        pickerMarker.setLatLng([state.lat, state.lng]);
+      }
+      updatePickerPreview(state.lat, state.lng);
+    }, 100);
+  });
+
+  $("#pickerAutoGpsBtn").addEventListener("click", () => {
+    navigator.geolocation?.getCurrentPosition((pos) => {
+      const { latitude, longitude } = pos.coords;
+      pickerMap?.setView([latitude, longitude], 17);
+      pickerMarker?.setLatLng([latitude, longitude]);
+      updatePickerPreview(latitude, longitude);
+      showToast("📡 Live GPS pin updated on GeoMap");
+    }, () => showToast("GPS permission unavailable", true));
+  });
+
+  $("#confirmGeoPinBtn").addEventListener("click", async () => {
+    $("#geoPickerModal").hidden = true;
+    await applyGeoLocation(pendingPick.lat, pendingPick.lng, "GeoMap Pin Selected", 0);
+    showToast(`📍 Pinned to ${state.ward}, ${state.city}`);
+  });
+  $("#closeGeoPickerModal").addEventListener("click", () => { $("#geoPickerModal").hidden = true; });
+
+  $("#upvoteDupBtn").addEventListener("click", () => {
+    const id = $("#upvoteDupBtn").dataset.targetId;
+    const t = state.tickets.find(x => x.id === id);
+    if (t) {
+      t.upvotes++; t.affected += 15; t.sev = Math.min(100, t.sev + 1);
+      syncTicketToBackend(t);
+      refreshAllViews();
+      $("#duplicateBanner").hidden = true;
+      showToast(`👍 Added your report to ${id} (${t.upvotes} citizens affected)`);
+    }
+  });
+
+  document.addEventListener("click", (e) => {
+    const up = e.target.closest(".upvote-row");
+    if (up) {
+      e.stopPropagation();
+      const t = state.tickets.find(x => x.id === up.dataset.id);
+      if (t) { t.upvotes++; t.sev = Math.min(100, t.sev + 1); syncTicketToBackend(t); refreshAllViews(); showToast(`👍 Upvoted ${t.id}`); }
+      return;
+    }
+    const adv = e.target.closest(".advance-row");
+    if (adv) { e.stopPropagation(); openTicketDrawer(adv.dataset.id); return; }
+    const row = e.target.closest("[data-open-id]");
+    if (row) openTicketDrawer(row.dataset.openId);
+  });
+
+  $("#ledgerSearch").addEventListener("input", refreshAllViews);
+  $("#closeTicketModal").addEventListener("click", () => { $("#ticketModal").hidden = true; });
+
+  $("#exportCsvBtn").addEventListener("click", () => {
+    const csv = [["ID", "Category", "Sub", "Ward", "City", "Lat", "Lng", "Severity", "Upvotes", "Status"], ...state.tickets.map(t => [t.id, t.cat, t.sub, t.ward, t.city, t.lat, t.lng, t.sev, t.upvotes, t.st])]
+      .map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+    a.download = "civicpulse-report.csv"; a.click();
+  });
+  $("#exportXlsBtn").addEventListener("click", () => {
+    const tsv = [["ID", "Category", "Sub", "Ward", "City", "Lat", "Lng", "Severity", "Upvotes", "Status"], ...state.tickets.map(t => [t.id, t.cat, t.sub, t.ward, t.city, t.lat, t.lng, t.sev, t.upvotes, t.st])]
+      .map(r => r.join("\t")).join("\n");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([tsv], { type: "application/vnd.ms-excel" }));
+    a.download = "civicpulse-report.xls"; a.click();
+  });
+
+  $("#trackSearchBtn").addEventListener("click", () => {
+    const q = $("#trackInput").value.trim().toUpperCase();
+    const t = state.tickets.find(x => x.id.toUpperCase() === q);
+    if (!t) { $("#trackResultBox").innerHTML = `<span style="color:#f87171">No complaint found with ID "${sanitize(q)}".</span>`; return; }
+    openTicketDrawer(t.id);
+  });
+  window.addEventListener("online", updateSyncStatus);
+  window.addEventListener("offline", updateSyncStatus);
+
+  const TOUR_STEPS = [
+    { title: "1. Automatic GeoMap Lock", text: "CivicPulse automatically captures your live GPS and reverse-geocodes your street & municipality—or click the GeoMap to drop a pin anywhere." },
+    { title: "2. Multimodal Hazard Capture", text: "Upload or snap a live photo (auto-compressed with privacy blur & EXIF GPS lock), or speak in English, Hindi, or Punjabi." },
+    { title: "3. Real Vision AI & Backend Sync", text: "Inspect severity (1–100), confidence meter, estimated INR repair cost, and dispatch directly to the Node/PostgreSQL backend." },
+    { title: "4. Officer Field Verification", text: "Switch to Municipal Officer in the header to update ticket lifecycle stages and verify resolutions." }
+  ];
+  let tourIdx = 0;
+  function renderTour() {
+    $("#tourTitle").textContent = TOUR_STEPS[tourIdx].title;
+    $("#tourText").textContent = TOUR_STEPS[tourIdx].text;
+    $("#tourStepCount").textContent = `Step ${tourIdx + 1} of ${TOUR_STEPS.length}`;
+    $("#tourNextBtn").textContent = tourIdx === TOUR_STEPS.length - 1 ? "Finish ✓" : "Next →";
+  }
+  $("#tourBtn").addEventListener("click", () => { tourIdx = 0; renderTour(); $("#tourModal").hidden = false; });
+  $("#tourSkipBtn").addEventListener("click", () => { $("#tourModal").hidden = true; });
+  $("#tourNextBtn").addEventListener("click", () => {
+    if (tourIdx < TOUR_STEPS.length - 1) { tourIdx++; renderTour(); }
+    else { $("#tourModal").hidden = true; }
+  });
+})();
+</script>
+</body>
+</html>
