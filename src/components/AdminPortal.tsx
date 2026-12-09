@@ -318,7 +318,14 @@ export function AdminPortal({
                   const sla = computeEscalationLevel(t);
                   return (
                     <tr key={t.id}>
-                      <td className="mono">{t.id}</td>
+                      <td className="mono">
+                        {t.id}
+                        {t.photoData ? (
+                          <span className="ml-1" title="Evidence photo attached">
+                            📷
+                          </span>
+                        ) : null}
+                      </td>
                       <td>
                         {t.city} • {t.ward}
                       </td>
@@ -390,6 +397,19 @@ export function AdminPortal({
                     {inspected.notes || 'No additional text/voice notes attached.'}
                   </span>
                 </div>
+                {inspected.photoData &&
+                /^data:image\/(jpeg|png|webp);base64,/.test(inspected.photoData) ? (
+                  <div>
+                    <div className="text-slate-400 font-semibold mb-1">
+                      Uploaded Evidence Photo:
+                    </div>
+                    <img
+                      src={inspected.photoData}
+                      alt={`Uploaded evidence for ${inspected.id}`}
+                      className="max-h-60 rounded-lg border border-white/15 bg-black/30 object-contain"
+                    />
+                  </div>
+                ) : null}
                 {inspected.grievanceLetter ? (
                   <div>
                     <div className="text-slate-400 font-semibold mb-1">

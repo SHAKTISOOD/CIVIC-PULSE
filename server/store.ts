@@ -19,6 +19,7 @@ export interface StoredTicket {
   rating: number;
   notes: string;
   grievanceLetter: string;
+  photoData: string;
 }
 
 const VALID_CATEGORIES = new Set(['Road', 'Electrical', 'Drainage', 'Sanitation']);
@@ -33,6 +34,15 @@ const VALID_STATUSES = new Set([
 ]);
 
 const MAX_TICKETS = 500;
+const MAX_PHOTO_DATA_LENGTH = 700_000;
+const VALID_PHOTO_DATA_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+
+export function sanitizePhotoDataUrl(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > MAX_PHOTO_DATA_LENGTH) return '';
+  return VALID_PHOTO_DATA_RE.test(trimmed) ? trimmed : '';
+}
 
 export class TicketStore {
   private tickets = new Map<string, StoredTicket>();
@@ -74,6 +84,7 @@ export class TicketStore {
       rating: Math.min(5, Math.max(0, Math.round(Number(raw.rating) || 0))),
       notes: String(raw.notes ?? '').trim().slice(0, 2000),
       grievanceLetter: String(raw.grievanceLetter ?? '').trim().slice(0, 4000),
+      photoData: sanitizePhotoDataUrl(raw.photoData ?? raw.photo_data),
     };
   }
 

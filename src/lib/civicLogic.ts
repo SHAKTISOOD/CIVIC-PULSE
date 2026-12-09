@@ -63,6 +63,7 @@ export interface CivicTicket {
   rating: number;
   notes?: string;
   grievanceLetter?: string;
+  photoData?: string;
 }
 
 export const DEFAULT_COORDS = { lat: 28.6139, lng: 77.209 };

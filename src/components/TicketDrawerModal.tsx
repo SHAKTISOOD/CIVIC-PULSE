@@ -75,6 +75,18 @@ export function TicketDrawerModal({
             </div>
           </div>
 
+          {ticket.photoData &&
+          /^data:image\/(jpeg|png|webp);base64,/.test(ticket.photoData) ? (
+            <div className="bg-white/5 border border-white/10 rounded-lg p-2.5">
+              <b className="block mb-1.5 text-slate-200">Uploaded Evidence Photo:</b>
+              <img
+                src={ticket.photoData}
+                alt={`Evidence for ${ticket.id}`}
+                className="w-full max-h-56 object-contain rounded-md bg-black/30"
+              />
+            </div>
+          ) : null}
+
           {ticket.notes ? (
             <div className="bg-white/5 border border-white/10 rounded-lg p-2.5">
               <b className="block mb-1 text-slate-200">Citizen Notes / Query:</b>

@@ -47,6 +47,7 @@ const ALLOWED_IMAGE_MIME_TYPES = new Set([
 const MAX_BASE64_LENGTH = 10 * 1024 * 1024; // ~7.5MB binary image limit
 const MAX_TEXT_LENGTH = 4000;
 const GEMINI_MODEL = 'gemini-4-hydrogen';
+const FALLBACK_GEMINI_MODEL = 'gemini-2.5-flash';
 
 const TRIAGE_RESPONSE_SCHEMA = {
   type: Type.OBJECT,
@@ -144,9 +145,22 @@ const TRIAGE_RESPONSE_SCHEMA = {
   ],
 };
 
+function resolveGeminiApiKey(): string {
+  const raw =
+    process.env.GEMINI_API_KEY ||
+    process.env.GOOGLE_API_KEY ||
+    process.env.GOOGLE_GEMINI_API_KEY ||
+    '';
+  const cleaned = raw.trim().replace(/^["']|["']$/g, '').trim();
+  if (!cleaned || cleaned === 'MY_GEMINI_API_KEY') {
+    return '';
+  }
+  return cleaned;
+}
+
 function createGeminiClient(): GoogleGenAI | null {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+  const apiKey = resolveGeminiApiKey();
+  if (!apiKey) {
     return null;
   }
   return new GoogleGenAI({
@@ -160,8 +174,7 @@ function createGeminiClient(): GoogleGenAI | null {
 }
 
 export function isGeminiConfigured(): boolean {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  return Boolean(apiKey && apiKey !== 'MY_GEMINI_API_KEY');
+  return resolveGeminiApiKey().length > 0;
 }
 
 export function normalizeTriageResult(raw: Record<string, unknown>): TriageResult {
@@ -315,42 +328,57 @@ export async function runCivicTriageWithGemini(
     'You are CivicPulse AI, a municipal civic triage engine. Evaluate public infrastructure, road, electrical, drainage, and sanitation hazards accurately and return structured JSON matching the schema. If an uploaded photo clearly shows a selfie, meme, or unrelated indoor item with no civic complaint text, set is_valid_civic_issue to false and give a polite rejection_reason. If a diagram, illustration, or valid civic description is provided, triage it constructively as a valid civic issue.';
 
   let lastError: unknown;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const response = await ai.models.generateContent({
-        model: GEMINI_MODEL,
-        contents: { parts: sdkParts },
-        config: {
+  const candidateModels = [GEMINI_MODEL, FALLBACK_GEMINI_MODEL];
+
+  for (const modelName of candidateModels) {
+    let shouldTryNextModel = false;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const config: Record<string, unknown> = {
           systemInstruction,
           responseMimeType: 'application/json',
           responseSchema: TRIAGE_RESPONSE_SCHEMA,
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-        },
-      });
-
-      const rawText = (response.text ?? '').trim();
-      if (!rawText) {
-        throw new Error('Gemini returned an empty response.');
-      }
-      const parsed = JSON.parse(rawText) as Record<string, unknown>;
-      return {
-        result: normalizeTriageResult(parsed),
-        model: GEMINI_MODEL,
-      };
-    } catch (error) {
-      lastError = error;
-      const status =
-        typeof error === 'object' && error !== null && 'status' in error
-          ? Number((error as { status?: number }).status)
-          : 500;
-      if (status === 429 || status >= 500) {
-        if (attempt === 0) {
-          await sleep(600);
-          continue;
+        };
+        if (modelName === GEMINI_MODEL) {
+          config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
         }
+
+        const response = await ai.models.generateContent({
+          model: modelName,
+          contents: { parts: sdkParts },
+          config,
+        });
+
+        const rawText = (response.text ?? '').trim();
+        if (!rawText) {
+          throw new Error('Gemini returned an empty response.');
+        }
+        const parsed = JSON.parse(rawText) as Record<string, unknown>;
+        return {
+          result: normalizeTriageResult(parsed),
+          model: modelName,
+        };
+      } catch (error) {
+        lastError = error;
+        const status =
+          typeof error === 'object' && error !== null && 'status' in error
+            ? Number((error as { status?: number }).status)
+            : 500;
+        const msg = error instanceof Error ? error.message : '';
+        if (status === 404 || /NOT_FOUND|is not found for API version|model.*not found/i.test(msg)) {
+          shouldTryNextModel = true;
+          break;
+        }
+        if (status === 429 || status >= 500) {
+          if (attempt === 0) {
+            await sleep(600);
+            continue;
+          }
+        }
+        break;
       }
-      break;
     }
+    if (!shouldTryNextModel) break;
   }
 
   const message =

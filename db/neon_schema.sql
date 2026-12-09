@@ -23,11 +23,13 @@ CREATE TABLE IF NOT EXISTS public.civic_tickets (
   rating INTEGER NOT NULL DEFAULT 0 CHECK (rating BETWEEN 0 AND 5),
   notes TEXT NOT NULL DEFAULT '',
   grievance_letter TEXT NOT NULL DEFAULT '',
+  photo_data TEXT NOT NULL DEFAULT '',
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 ALTER TABLE public.civic_tickets ADD COLUMN IF NOT EXISTS notes TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.civic_tickets ADD COLUMN IF NOT EXISTS grievance_letter TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.civic_tickets ADD COLUMN IF NOT EXISTS photo_data TEXT NOT NULL DEFAULT '';
 
 CREATE INDEX IF NOT EXISTS idx_civic_tickets_created_at
   ON public.civic_tickets (created_at DESC);

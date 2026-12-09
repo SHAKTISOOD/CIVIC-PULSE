@@ -13,6 +13,7 @@ import { GeoPickerModal } from './components/GeoPickerModal';
 import { TicketDrawerModal } from './components/TicketDrawerModal';
 import {
   compressAndAnonymizeImage,
+  compressDataUrlForStorage,
   enqueueOfflineTicket,
   extractExifGps,
   generatePdfWithQr,
@@ -666,6 +667,10 @@ export default function App() {
     const updatedAnalysis = { ...analysis, id };
     setAnalysis(updatedAnalysis);
 
+    const storedPhoto = isCustomUpload
+      ? await compressDataUrlForStorage(imageDataUrl, 800, 0.72)
+      : '';
+
     const dept = depts[analysis.category] || depts.Road;
     const newTicket: CivicTicket = {
       id,
@@ -688,6 +693,7 @@ export default function App() {
       rating: 0,
       notes: (voiceText || manualNotes || '').trim(),
       grievanceLetter: grievanceDraft,
+      photoData: storedPhoto,
     };
 
     setTickets((prev) => [newTicket, ...prev]);
@@ -1528,6 +1534,22 @@ export default function App() {
                         value={voiceText}
                         onChange={(e) => setVoiceText(e.target.value)}
                       />
+                      <div className="cam-row mt-1.5">
+                        <button
+                          type="button"
+                          className="mini-pill"
+                          onClick={() => fileInputRef.current?.click()}
+                        >
+                          📎 Attach Photo
+                        </button>
+                        <button
+                          type="button"
+                          className="mini-pill"
+                          onClick={() => cameraInputRef.current?.click()}
+                        >
+                          📸 Take Photo
+                        </button>
+                      </div>
                     </div>
                   )}
 
@@ -1541,6 +1563,22 @@ export default function App() {
                         value={manualNotes}
                         onChange={(e) => setManualNotes(e.target.value)}
                       />
+                      <div className="cam-row mt-1.5">
+                        <button
+                          type="button"
+                          className="mini-pill"
+                          onClick={() => fileInputRef.current?.click()}
+                        >
+                          📎 Attach Photo
+                        </button>
+                        <button
+                          type="button"
+                          className="mini-pill"
+                          onClick={() => cameraInputRef.current?.click()}
+                        >
+                          📸 Take Photo
+                        </button>
+                      </div>
                     </div>
                   )}
 
@@ -1940,6 +1978,52 @@ export default function App() {
                       value={grievanceDraft}
                       onChange={(e) => setGrievanceDraft(e.target.value)}
                     />
+
+                    <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border border-slate-200/80 dark:border-white/10 bg-slate-50/80 dark:bg-white/5 text-[11px]">
+                      {isCustomUpload ? (
+                        <>
+                          <div className="flex items-center gap-2 min-w-0">
+                            <img
+                              src={imageDataUrl}
+                              alt="Attached complaint evidence"
+                              className="w-8 h-8 rounded object-cover border border-slate-300 dark:border-white/20 shrink-0"
+                            />
+                            <span className="font-semibold text-emerald-700 dark:text-emerald-300 truncate">
+                              Evidence photo attached
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              className="edit-btn"
+                              onClick={() => fileInputRef.current?.click()}
+                            >
+                              Change
+                            </button>
+                            <button
+                              type="button"
+                              className="edit-btn"
+                              onClick={handleResetImage}
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <span className="text-slate-600 dark:text-slate-300 truncate">
+                            Attach evidence photo to complaint
+                          </span>
+                          <button
+                            type="button"
+                            className="edit-btn shrink-0"
+                            onClick={() => fileInputRef.current?.click()}
+                          >
+                            📎 Upload Photo
+                          </button>
+                        </>
+                      )}
+                    </div>
 
                     {lastDispatchWaUrl && (
                       <div className="wa-link-bar">

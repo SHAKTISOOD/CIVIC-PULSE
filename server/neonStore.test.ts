@@ -31,6 +31,7 @@ const SAMPLE_TICKET: StoredTicket = {
   rating: 0,
   notes: 'Sparks visible near school gate after rain',
   grievanceLetter: 'To NDMC Electrical Dept: Urgent repair needed.',
+  photoData: 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA==',
 };
 
 test('validateNeonDataApiUrl accepts valid Neon HTTPS PostgREST URLs and rejects unsafe hosts', () => {
@@ -176,4 +177,13 @@ test('PersistentTicketRepository validates and stores officers, departments, and
 
   await repo.revokeOfficer('je.pwd@city.gov.in');
   assert.equal((await repo.listOfficers()).length, 0);
+
+  // Verify unsafe photoData schemes (SVG, javascript:) are stripped on ticket upsert
+  const sanitized = await repo.upsert({
+    ...SAMPLE_TICKET,
+    id: 'CP-2026-PHOTO1',
+    photoData: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
+  });
+  assert.ok(sanitized);
+  assert.equal(sanitized.ticket.photoData, '');
 });

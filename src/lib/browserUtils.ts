@@ -183,6 +183,44 @@ export function compressAndAnonymizeImage(
   });
 }
 
+export function compressDataUrlForStorage(
+  dataUrl: string,
+  maxDim = 800,
+  quality = 0.72
+): Promise<string> {
+  if (!dataUrl || !dataUrl.startsWith('data:image/')) {
+    return Promise.resolve('');
+  }
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      let w = img.naturalWidth || img.width || maxDim;
+      let h = img.naturalHeight || img.height || maxDim;
+      if (w > maxDim || h > maxDim) {
+        if (w > h) {
+          h = Math.round((h * maxDim) / w);
+          w = maxDim;
+        } else {
+          w = Math.round((w * maxDim) / h);
+          h = maxDim;
+        }
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve('');
+        return;
+      }
+      ctx.drawImage(img, 0, 0, w, h);
+      resolve(canvas.toDataURL('image/jpeg', quality));
+    };
+    img.onerror = () => resolve('');
+    img.src = dataUrl;
+  });
+}
+
 export function rasterizeDataUrlToJpeg(dataUrl: string): Promise<string | null> {
   if (dataUrl.startsWith('data:image/jpeg') || dataUrl.startsWith('data:image/png')) {
     return Promise.resolve(dataUrl);

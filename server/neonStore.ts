@@ -42,6 +42,7 @@ export interface NeonTicketRow {
   rating: number;
   notes: string;
   grievance_letter: string;
+  photo_data: string;
 }
 
 export interface RepositoryHealth {
@@ -92,10 +93,12 @@ CREATE TABLE IF NOT EXISTS public.civic_tickets (
   rating INTEGER NOT NULL DEFAULT 0,
   notes TEXT NOT NULL DEFAULT '',
   grievance_letter TEXT NOT NULL DEFAULT '',
+  photo_data TEXT NOT NULL DEFAULT '',
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 ALTER TABLE public.civic_tickets ADD COLUMN IF NOT EXISTS notes TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.civic_tickets ADD COLUMN IF NOT EXISTS grievance_letter TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.civic_tickets ADD COLUMN IF NOT EXISTS photo_data TEXT NOT NULL DEFAULT '';
 CREATE INDEX IF NOT EXISTS idx_civic_tickets_created_at
   ON public.civic_tickets (created_at DESC);
 
@@ -171,6 +174,7 @@ export function ticketToDbRow(ticket: StoredTicket): NeonTicketRow {
     rating: ticket.rating,
     notes: ticket.notes ?? '',
     grievance_letter: ticket.grievanceLetter ?? '',
+    photo_data: ticket.photoData ?? '',
   };
 }
 
@@ -201,6 +205,7 @@ export function dbRowToTicket(
     rating: r.rating,
     notes: r.notes ?? '',
     grievanceLetter: r.grievance_letter ?? r.grievanceLetter ?? '',
+    photoData: r.photo_data ?? r.photoData ?? '',
   });
 }
 
@@ -328,7 +333,7 @@ export class NeonPostgresStore {
     const safeLimit = Math.min(500, Math.max(1, Math.round(limit)));
     const result = await this.pool.query(
       `SELECT id, city, cat, sub, ward, sev, conf, dept, st, upvotes, affected, cost,
-              sla_hours, created_at, lat, lng, officer, rating, notes, grievance_letter
+              sla_hours, created_at, lat, lng, officer, rating, notes, grievance_letter, photo_data
        FROM public.civic_tickets
        ORDER BY created_at DESC
        LIMIT $1`,
@@ -349,11 +354,11 @@ export class NeonPostgresStore {
       `INSERT INTO public.civic_tickets (
          id, city, cat, sub, ward, sev, conf, dept, st,
          upvotes, affected, cost, sla_hours, created_at,
-         lat, lng, officer, rating, notes, grievance_letter, updated_at
+         lat, lng, officer, rating, notes, grievance_letter, photo_data, updated_at
        ) VALUES (
          $1, $2, $3, $4, $5, $6, $7, $8, $9,
          $10, $11, $12, $13, $14,
-         $15, $16, $17, $18, $19, $20, NOW()
+         $15, $16, $17, $18, $19, $20, $21, NOW()
        )
        ON CONFLICT (id) DO UPDATE SET
          city = EXCLUDED.city,
@@ -375,9 +380,10 @@ export class NeonPostgresStore {
          rating = EXCLUDED.rating,
          notes = CASE WHEN EXCLUDED.notes <> '' THEN EXCLUDED.notes ELSE public.civic_tickets.notes END,
          grievance_letter = CASE WHEN EXCLUDED.grievance_letter <> '' THEN EXCLUDED.grievance_letter ELSE public.civic_tickets.grievance_letter END,
+         photo_data = CASE WHEN EXCLUDED.photo_data <> '' THEN EXCLUDED.photo_data ELSE public.civic_tickets.photo_data END,
          updated_at = NOW()
        RETURNING id, city, cat, sub, ward, sev, conf, dept, st, upvotes, affected, cost,
-                 sla_hours, created_at, lat, lng, officer, rating, notes, grievance_letter`,
+                 sla_hours, created_at, lat, lng, officer, rating, notes, grievance_letter, photo_data`,
       [
         row.id,
         row.city,
@@ -399,6 +405,7 @@ export class NeonPostgresStore {
         row.rating,
         row.notes,
         row.grievance_letter,
+        row.photo_data,
       ]
     );
     return dbRowToTicket(result.rows[0], this.validator) ?? ticket;
