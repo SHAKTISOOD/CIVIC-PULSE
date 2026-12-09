@@ -1,5 +1,7 @@
 import { Pool } from 'pg';
 import { TicketStore, type StoredTicket } from './store.ts';
+// SECURITY: Strip CRLF and control characters from audit log and directory fields
+import { stripControlChars } from './security.ts';
 
 export const DEFAULT_NEON_DATA_API_URL =
   'https://ep-muddy-tooth-bjusjpi0.apirest.c-3.eu-west-2.aws.neon.tech/CIVIC%20PULSE/rest/v1';
@@ -603,30 +605,21 @@ export class PersistentTicketRepository {
     const validated = this.fallbackStore.validateAndNormalize(input);
     if (!validated) return null;
 
-    this.fallbackStore.upsert(validated);
-
     if (this.postgresStore) {
-      try {
-        const saved = await this.postgresStore.upsert(validated);
-        return { ticket: saved, mode: 'neon-postgres' };
-      } catch (err) {
-        console.error(
-          'Neon PostgreSQL upsert failed, kept in memory cache:',
-          err instanceof Error ? err.message : 'unknown error'
-        );
-      }
-    } else if (this.dataApiStore) {
-      try {
-        const saved = await this.dataApiStore.upsert(validated);
-        return { ticket: saved, mode: 'neon-data-api' };
-      } catch (err) {
-        console.error(
-          'Neon Data API upsert failed, kept in memory cache:',
-          err instanceof Error ? err.message : 'unknown error'
-        );
-      }
+      // FIX: Write to Neon PostgreSQL BEFORE caching and propagate DB errors so callers never see fake success
+      const saved = await this.postgresStore.upsert(validated);
+      this.fallbackStore.upsert(saved);
+      return { ticket: saved, mode: 'neon-postgres' };
     }
 
+    if (this.dataApiStore) {
+      // FIX: Write to Neon Data API BEFORE caching and propagate DB errors so callers never see fake success
+      const saved = await this.dataApiStore.upsert(validated);
+      this.fallbackStore.upsert(saved);
+      return { ticket: saved, mode: 'neon-data-api' };
+    }
+
+    this.fallbackStore.upsert(validated);
     return { ticket: validated, mode: 'memory' };
   }
 
@@ -698,15 +691,21 @@ export class PersistentTicketRepository {
   ): Promise<StoredDepartment | null> {
     if (!VALID_CATEGORIES.has(catKeyRaw as HazardCategoryKey)) return null;
     const catKey = catKeyRaw as HazardCategoryKey;
-    const name = nameRaw.trim().slice(0, 140);
-    const helpline = helplineRaw.trim().slice(0, 60);
+    // SECURITY: Sanitize department directory fields against control-character and phone-URL injection
+    const name = stripControlChars(nameRaw, 140);
+    const helpline = stripControlChars(helplineRaw, 60);
     if (!name || !helpline) return null;
+
+    const cleanedEmail = stripControlChars(emailRaw, 120).toLowerCase();
+    const validEmail =
+      cleanedEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanedEmail) ? cleanedEmail : '';
+    const cleanedPhone = phoneRaw.replace(/[^\d+\-\s()]/g, '').trim().slice(0, 30);
 
     const record: StoredDepartment = {
       catKey,
       name,
-      email: emailRaw.trim().slice(0, 120),
-      phone: phoneRaw.trim().slice(0, 30),
+      email: validEmail,
+      phone: cleanedPhone,
       helpline,
     };
     this.fallbackDepts.set(catKey, record);
@@ -732,8 +731,9 @@ export class PersistentTicketRepository {
   }
 
   async addAuditLog(actorRaw: string, actionRaw: string): Promise<string> {
-    const actor = actorRaw.trim().slice(0, 140) || 'admin';
-    const action = actionRaw.trim().slice(0, 240);
+    // SECURITY: Prevent CRLF log forging in persistent and in-memory audit logs
+    const actor = stripControlChars(actorRaw, 140) || 'admin';
+    const action = stripControlChars(actionRaw, 240);
     if (!action) return '';
     const entry = `[${new Date().toLocaleString()}] ${actor} -> ${action}`;
     this.fallbackAuditLogs.unshift(entry);
@@ -760,14 +760,13 @@ export class PersistentTicketRepository {
       activeMode = listed.mode;
     }
 
+    // SECURITY: Do not expose internal secret variable names in public health endpoint responses
     const storageLabel =
       activeMode === 'neon-postgres'
         ? 'Neon PostgreSQL (CIVIC PULSE)'
         : activeMode === 'neon-data-api'
           ? 'Neon Data API (CIVIC PULSE)'
-          : this.validDataApiUrl
-            ? 'In-Memory Registry (Add NEON_DATA_API_TOKEN or NEON_DATABASE_URL in Secrets to sync Neon)'
-            : 'CivicPulse Backend Registry';
+          : 'CivicPulse Backend Registry';
 
     return {
       mode: activeMode,

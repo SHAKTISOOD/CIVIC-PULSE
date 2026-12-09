@@ -18,6 +18,13 @@
   --radius: 14px;
   --shadow: 0 12px 30px rgba(4, 12, 32, 0.36);
   --font-scale: 1;
+  /* ANIM: Shared timing & easing variables (tweak globally here) */
+  --anim-ui-fast: 180ms;
+  --anim-ui: 380ms;
+  --anim-reveal: 520ms;
+  --anim-chart: 1100ms;
+  --anim-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --anim-ease-std: cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 [data-theme="dark"] {
@@ -42,6 +49,8 @@
 
 html {
   font-size: calc(16px * var(--font-scale));
+  /* ANIM: Smooth anchor & viewport scrolling */
+  scroll-behavior: smooth;
 }
 
 body {
@@ -886,6 +895,74 @@ a {
   margin-top: 0;
   padding: 7px 14px;
   font-size: 12px;
+}
+
+.report-footer-stack {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dispatch-readiness-box {
+  background: linear-gradient(135deg, rgba(12, 29, 61, 0.96), rgba(16, 42, 92, 0.94));
+  color: #f8fafc;
+  border: 1px solid rgba(40, 120, 229, 0.35);
+  border-radius: 10px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.readiness-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.readiness-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1px;
+  color: #ffffff;
+}
+
+.readiness-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #10b981;
+  box-shadow: 0 0 8px #10b981;
+  flex-shrink: 0;
+}
+
+.readiness-sla {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #fde68a;
+  background: rgba(255, 159, 28, 0.18);
+  border: 1px solid rgba(255, 159, 28, 0.35);
+  padding: 1.5px 6px;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+
+.readiness-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 9.5px;
+  font-weight: 600;
+  color: #cbd5e1;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  padding-top: 4px;
 }
 
 /* CENTER: AI ANALYSIS */
@@ -1886,3 +1963,362 @@ a {
     grid-template-columns: 1fr;
   }
 }
+
+/* ==========================================================================
+   ANIM: Additive GPU-Friendly Motion System (Charts, Scroll Reveal, Micro-UI)
+   ========================================================================== */
+
+/* ANIM: Page-load & section entrance animations */
+@keyframes animFadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes animFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes animChartLineDraw {
+  from {
+    stroke-dashoffset: 100;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes animChartAreaFade {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes animToastIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+/* ANIM: Staggered initial page entrance (GPU transform + opacity, no layout shift) */
+.anim-enter {
+  animation: animFadeSlideUp var(--anim-reveal) var(--anim-ease) both;
+}
+
+.anim-delay-1 {
+  animation-delay: 60ms;
+}
+
+.anim-delay-2 {
+  animation-delay: 120ms;
+}
+
+.anim-delay-3 {
+  animation-delay: 180ms;
+}
+
+.anim-delay-4 {
+  animation-delay: 240ms;
+}
+
+/* ANIM: Scroll-triggered reveal for below-the-fold cards/charts (plays once) */
+.anim-reveal {
+  opacity: 0;
+  transform: translate3d(0, 14px, 0);
+  transition:
+    opacity var(--anim-reveal) var(--anim-ease),
+    transform var(--anim-reveal) var(--anim-ease);
+  will-change: opacity, transform;
+}
+
+.anim-reveal[data-visible="true"] {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  will-change: auto;
+}
+
+.anim-reveal.anim-stagger-1 {
+  transition-delay: 0ms;
+}
+
+.anim-reveal.anim-stagger-2 {
+  transition-delay: 90ms;
+}
+
+.anim-reveal.anim-stagger-3 {
+  transition-delay: 180ms;
+}
+
+/* ANIM: 1. KPI Sparkline progressive line draw-in (pathLength="100") */
+.kpi-spark-path {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  transition: stroke-dashoffset var(--anim-chart) var(--anim-ease);
+}
+
+.kpi-grid[data-visible="true"] .kpi-spark-path {
+  stroke-dashoffset: 0;
+}
+
+.kpi-grid[data-visible="true"] .kpi-card:nth-child(2) .kpi-spark-path {
+  transition-delay: 130ms;
+}
+
+.kpi-grid[data-visible="true"] .kpi-card:nth-child(3) .kpi-spark-path {
+  transition-delay: 260ms;
+}
+
+/* ANIM: 2. Severity radial gauge arc smooth fill */
+.gauge-arc {
+  transition: stroke-dashoffset var(--anim-chart) var(--anim-ease);
+}
+
+/* ANIM: 3. AI Confidence progress bar GPU scaleX fill from 0 to target */
+.conf-fill-anim {
+  transform-origin: left center;
+  transform: scaleX(0);
+  transition:
+    transform var(--anim-chart) var(--anim-ease),
+    width 550ms var(--anim-ease);
+  will-change: transform;
+}
+
+[data-visible="true"] .conf-fill-anim {
+  transform: scaleX(1);
+}
+
+/* ANIM: 4. City Analytics SVG line draw-in + area fade-in (replays cleanly on 7D/30D/90D switch) */
+.trend-line-path {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+}
+
+[data-visible="true"] .trend-line-path {
+  animation: animChartLineDraw 1150ms var(--anim-ease) forwards;
+}
+
+.trend-area-path {
+  opacity: 0;
+  transform-origin: bottom center;
+}
+
+[data-visible="true"] .trend-area-path {
+  animation: animChartAreaFade 900ms var(--anim-ease) 160ms forwards;
+}
+
+/* ANIM: 5. Category Donut chart slice sweep-in + hover highlight */
+.donut-slice {
+  transition:
+    stroke-dasharray var(--anim-chart) var(--anim-ease),
+    stroke-dashoffset var(--anim-chart) var(--anim-ease),
+    stroke-width var(--anim-ui-fast) var(--anim-ease-std),
+    filter var(--anim-ui-fast) var(--anim-ease-std),
+    opacity var(--anim-ui-fast) var(--anim-ease-std);
+  cursor: pointer;
+}
+
+.donut-slice.is-hovered {
+  stroke-width: 15;
+  filter: brightness(1.18);
+}
+
+.donut-slice.is-dimmed {
+  opacity: 0.48;
+}
+
+.legend-row-interactive {
+  padding: 1px 4px;
+  margin: -1px -4px;
+  border-radius: 5px;
+  transition:
+    background-color var(--anim-ui-fast) var(--anim-ease-std),
+    transform var(--anim-ui-fast) var(--anim-ease-std);
+  cursor: pointer;
+}
+
+.legend-row-interactive:hover,
+.legend-row-interactive.is-hovered {
+  background: rgba(255, 255, 255, 0.08);
+  transform: translate3d(2px, 0, 0);
+}
+
+/* ANIM: 6. Geo-Zone Civic Health polygons staggered scale/fade reveal + hover lift */
+.ward-poly-anim {
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scale(0.84);
+  transition:
+    opacity 550ms var(--anim-ease),
+    transform 650ms var(--anim-ease),
+    filter var(--anim-ui-fast) var(--anim-ease-std);
+  cursor: pointer;
+}
+
+[data-visible="true"] .ward-poly-anim {
+  opacity: 1;
+  transform: scale(1);
+}
+
+[data-visible="true"] .ward-poly-anim:nth-child(2) {
+  transition-delay: 90ms;
+}
+
+[data-visible="true"] .ward-poly-anim:nth-child(3) {
+  transition-delay: 180ms;
+}
+
+[data-visible="true"] .ward-poly-anim:nth-child(4) {
+  transition-delay: 270ms;
+}
+
+[data-visible="true"] .ward-poly-anim:hover,
+[data-visible="true"] .ward-poly-anim.is-hovered {
+  transform: scale(1.06);
+  filter: brightness(1.16) drop-shadow(0 2px 5px rgba(0, 0, 0, 0.45));
+}
+
+/* ANIM: Tab panels, view transitions, accordion & toast smooth motion */
+.page-section {
+  animation: animFadeSlideUp var(--anim-ui) var(--anim-ease) both;
+}
+
+.dropzone,
+.voice-panel,
+.text-panel,
+.why-box,
+.wa-link-bar {
+  animation: animFadeSlideUp 260ms var(--anim-ease) both;
+}
+
+.modal-backdrop {
+  animation: animFadeIn 200ms var(--anim-ease-std) both;
+}
+
+.admin-auth-card {
+  animation: animFadeSlideUp 320ms var(--anim-ease) both;
+}
+
+.toast {
+  animation: animToastIn 260ms var(--anim-ease) both;
+}
+
+/* ANIM: Smooth GPU micro-interactions on buttons, tabs, rows, and cards (preserves base look) */
+.act-btn,
+.edit-btn,
+.mini-pill,
+.analyze-btn,
+.sample-btn,
+.mode-tab,
+.range-btn,
+.lang-btn,
+.view-all,
+.emerg-btn,
+.incident-pill,
+.engine-chip {
+  transition:
+    transform var(--anim-ui-fast) var(--anim-ease),
+    box-shadow var(--anim-ui-fast) var(--anim-ease-std),
+    background-color var(--anim-ui-fast) var(--anim-ease-std),
+    border-color var(--anim-ui-fast) var(--anim-ease-std),
+    opacity var(--anim-ui-fast) var(--anim-ease-std);
+}
+
+.act-btn:hover:not(:disabled),
+.edit-btn:hover:not(:disabled),
+.mini-pill:hover:not(:disabled),
+.incident-pill:hover,
+.emerg-btn:hover,
+.engine-chip:hover {
+  transform: translate3d(0, -1px, 0);
+}
+
+.analyze-btn:hover:not(:disabled) {
+  transform: translate3d(0, -1.5px, 0);
+  box-shadow: 0 9px 22px rgba(249, 115, 22, 0.52);
+}
+
+.act-btn:active:not(:disabled),
+.edit-btn:active:not(:disabled),
+.mini-pill:active:not(:disabled),
+.analyze-btn:active:not(:disabled),
+.pill-btn:active,
+.sample-btn:active {
+  transform: translate3d(0, 0, 0) scale(0.98);
+}
+
+.sample-btn:hover {
+  transform: translate3d(0, -1.5px, 0);
+}
+
+.view-all:hover {
+  opacity: 0.85;
+  transform: translate3d(2px, 0, 0);
+}
+
+.ledger-table tbody tr td {
+  transition: background-color var(--anim-ui-fast) var(--anim-ease-std);
+}
+
+.kpi-card {
+  transition:
+    transform 240ms var(--anim-ease),
+    box-shadow 240ms var(--anim-ease-std);
+}
+
+.kpi-card:hover {
+  box-shadow: 0 12px 28px rgba(4, 12, 32, 0.42);
+}
+
+/* ANIM: Accessibility — disable all motion when user prefers reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+  }
+
+  .anim-reveal,
+  .trend-area-path,
+  .ward-poly-anim {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  .kpi-spark-path,
+  .trend-line-path {
+    stroke-dashoffset: 0 !important;
+  }
+
+  .conf-fill-anim {
+    transform: scaleX(1) !important;
+  }
+}
+

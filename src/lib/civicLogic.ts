@@ -321,6 +321,36 @@ export function generateUniqueTicketId(
   return candidate;
 }
 
+// FIX: Generate globally collision-safe ticket IDs (real date + random suffix) so concurrent or multi-device submissions never overwrite each other in PostgreSQL
+export function generateCollisionSafeTicketId(
+  existingTickets: CivicTicket[],
+  now = new Date()
+): string {
+  const existingIds = new Set(existingTickets.map((t) => t.id));
+  const yyyy = now.getFullYear();
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const dd = String(now.getDate()).padStart(2, '0');
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+  const makeSuffix = (): string => {
+    if (typeof globalThis.crypto?.getRandomValues === 'function') {
+      const bytes = new Uint8Array(4);
+      globalThis.crypto.getRandomValues(bytes);
+      return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
+    }
+    return Array.from(
+      { length: 4 },
+      () => alphabet[Math.floor(Math.random() * alphabet.length)]
+    ).join('');
+  };
+
+  let candidate = `CP-${yyyy}-${mm}${dd}-${makeSuffix()}`;
+  while (existingIds.has(candidate)) {
+    candidate = `CP-${yyyy}-${mm}${dd}-${makeSuffix()}`;
+  }
+  return candidate;
+}
+
 export function isEmergencyHazard(analysis: Pick<TriageAnalysis, 'category' | 'sub_category' | 'root_cause'>): boolean {
   return (
     analysis.category === 'Electrical' ||
@@ -433,6 +463,18 @@ export function getGaugeOffset(severity: number): number {
   return Math.max(8, Math.round(226 * (1 - clamped / 100)));
 }
 
+// SECURITY: Prevent CSV/Excel formula injection (DDE / spreadsheet execution) on exported user fields
+export function sanitizeSpreadsheetCell(value: unknown, stripDelimiters = false): string {
+  let text = String(value ?? '');
+  if (stripDelimiters) {
+    text = text.replace(/[\r\n\t]+/g, ' ');
+  }
+  if (/^[=+\-@\t\r]/.test(text)) {
+    return `'${text}`;
+  }
+  return text;
+}
+
 export function buildCsvContent(tickets: CivicTicket[]): string {
   const rows = [
     ['ID', 'Category', 'Sub', 'Ward', 'City', 'Lat', 'Lng', 'Severity', 'Upvotes', 'Status'],
@@ -450,7 +492,9 @@ export function buildCsvContent(tickets: CivicTicket[]): string {
     ]),
   ];
   return rows
-    .map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(','))
+    .map((r) =>
+      r.map((v) => `"${sanitizeSpreadsheetCell(v).replace(/"/g, '""')}"`).join(',')
+    )
     .join('\n');
 }
 
@@ -470,7 +514,9 @@ export function buildTsvContent(tickets: CivicTicket[]): string {
       t.st,
     ]),
   ];
-  return rows.map((r) => r.join('\t')).join('\n');
+  return rows
+    .map((r) => r.map((v) => sanitizeSpreadsheetCell(v, true)).join('\t'))
+    .join('\n');
 }
 
 export function seedTicketsNear(

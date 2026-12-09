@@ -5,12 +5,14 @@ import {
   INITIAL_ANALYSIS,
   buildCsvContent,
   buildGrievanceLetter,
+  buildTsvContent,
   computeCategoryBreakdown,
   computeDashboardMetrics,
   computeEscalationLevel,
   computeSmartTriage,
   detectHotspot,
   findNearbyDuplicate,
+  generateCollisionSafeTicketId,
   generateUniqueTicketId,
   getGaugeOffset,
   haversineMeters,
@@ -193,4 +195,36 @@ test('computeSmartTriage computes category routing, urgency tiers, and keyword b
   assert.match(roadManhole.score_factors, /Life-Safety Trigger/);
   assert.match(roadManhole.score_factors, /High-Footfall Zone/);
 });
+
+test('buildCsvContent and buildTsvContent neutralize spreadsheet formula injection', () => {
+  const base = seedTicketsNear(28.6139, 77.209, 'New Delhi', 'Connaught Place')[0];
+  const malicious = {
+    ...base,
+    sub: '=cmd|\' /C calc\'!A0',
+    ward: '+HYPERLINK("http://evil.example")\tInjected',
+    city: '@SUM(1+1)\nNewRow',
+  };
+
+  const csv = buildCsvContent([malicious]);
+  assert.match(csv, /"'=cmd/);
+  assert.match(csv, /"'\+HYPERLINK/);
+  assert.match(csv, /"'@SUM/);
+
+  const tsv = buildTsvContent([malicious]);
+  assert.match(tsv, /\t'=cmd/);
+  assert.equal(tsv.split('\n').length, 2);
+});
+
+test('generateCollisionSafeTicketId produces distinct dated IDs across rapid submissions', () => {
+  const fixedDate = new Date('2026-12-08T12:00:00Z');
+  const ids = new Set<string>();
+  for (let i = 0; i < 25; i++) {
+    const id = generateCollisionSafeTicketId([], fixedDate);
+    assert.match(id, /^CP-2026-1208-[A-Z2-9]{4}$/);
+    ids.add(id);
+  }
+  assert.equal(ids.size, 25);
+});
+
+
 

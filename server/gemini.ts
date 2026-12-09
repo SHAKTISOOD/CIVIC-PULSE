@@ -291,8 +291,14 @@ export function buildSdkParts(input: TriageRequestInput): Array<
           ('mime_type' in inline ? inline.mime_type : undefined) ??
           ''
       ).toLowerCase();
-      const data = String(inline.data ?? '');
-      if (ALLOWED_IMAGE_MIME_TYPES.has(mimeType) && data.length > 0 && data.length <= MAX_BASE64_LENGTH) {
+      const data = String(inline.data ?? '').trim();
+      // SECURITY: Validate base64 alphabet in addition to MIME allowlist and size cap
+      if (
+        ALLOWED_IMAGE_MIME_TYPES.has(mimeType) &&
+        data.length > 0 &&
+        data.length <= MAX_BASE64_LENGTH &&
+        /^[A-Za-z0-9+/=]+$/.test(data)
+      ) {
         sdkParts.push({ inlineData: { mimeType, data } });
         hasImage = true;
       }
@@ -395,15 +401,17 @@ export async function runCivicTriageWithGemini(
 
   const message =
     lastError instanceof Error ? lastError.message : 'Upstream Gemini API request failed.';
-  const mappedError = new Error(message) as Error & { statusCode?: number };
+  const mappedError = new Error('AI triage service temporarily unavailable. Please retry shortly.') as Error & {
+    statusCode?: number;
+  };
   if (/API_KEY_INVALID|API key not valid|PERMISSION_DENIED|403/i.test(message)) {
     mappedError.statusCode = 401;
-    mappedError.message =
-      'Gemini API key was rejected. Please verify your GEMINI_API_KEY in Settings > Secrets.';
+    mappedError.message = 'AI service authentication failed. Please contact the administrator.';
   } else if (/RESOURCE_EXHAUSTED|429/i.test(message)) {
     mappedError.statusCode = 429;
-    mappedError.message = 'Gemini API rate limit reached. Please retry in a moment.';
+    mappedError.message = 'AI triage rate limit reached. Please retry in a moment.';
   } else {
+    // SECURITY: Avoid leaking raw upstream SDK/network error internals to callers
     mappedError.statusCode = 502;
   }
   throw mappedError;

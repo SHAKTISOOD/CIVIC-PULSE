@@ -14,6 +14,19 @@ const isProduction = process.env.NODE_ENV === 'production';
 async function startServer() {
   const app = createApiApp();
 
+  // SECURITY: Enforce HTTPS redirect in production when behind TLS-terminating proxy and ENFORCE_HTTPS=true
+  if (isProduction && process.env.ENFORCE_HTTPS === 'true') {
+    app.use((req, res, next) => {
+      const proto = String(req.headers['x-forwarded-proto'] ?? '').toLowerCase();
+      const host = req.headers.host;
+      if (proto === 'http' && host && !/^localhost(?::\d+)?$/i.test(host)) {
+        res.redirect(301, `https://${host}${req.originalUrl}`);
+        return;
+      }
+      next();
+    });
+  }
+
   if (!isProduction) {
     const vite = await createViteServer({
       server: { middlewareMode: true },
@@ -22,7 +35,8 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
+    // SECURITY: Block dotfiles and directory listing in production static asset serving
+    app.use(express.static(distDir, { dotfiles: 'ignore' }));
     app.get('*', (_req, res) => {
       const indexHtml = path.join(distDir, 'index.html');
       if (fs.existsSync(indexHtml)) {

@@ -44,11 +44,27 @@ export function sanitizePhotoDataUrl(raw: unknown): string {
   return VALID_PHOTO_DATA_RE.test(trimmed) ? trimmed : '';
 }
 
+// SECURITY: Strip ASCII control chars from single-line fields and null bytes from multiline notes
+function cleanSingleLine(raw: unknown, fallback: string, maxLen: number): string {
+  const cleaned = String(raw ?? fallback)
+    .replace(/[\x00-\x1F\x7F]+/g, ' ')
+    .trim()
+    .slice(0, maxLen);
+  return cleaned || fallback;
+}
+
+function cleanMultiline(raw: unknown, maxLen: number): string {
+  return String(raw ?? '')
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '')
+    .trim()
+    .slice(0, maxLen);
+}
+
 export class TicketStore {
   private tickets = new Map<string, StoredTicket>();
 
   validateAndNormalize(input: unknown): StoredTicket | null {
-    if (!input || typeof input !== 'object') return null;
+    if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
     const raw = input as Record<string, unknown>;
     const id = String(raw.id ?? '').trim().slice(0, 48);
     if (!id || !/^[A-Za-z0-9_-]+$/.test(id)) return null;
@@ -58,32 +74,50 @@ export class TicketStore {
     const rawSt = String(raw.st ?? 'Reported');
     const st = VALID_STATUSES.has(rawSt) ? rawSt : 'Reported';
 
+    // FIX: Reject missing/null/empty coordinates instead of coercing null/"" to 0 (Null Island)
+    if (
+      raw.lat === null ||
+      raw.lat === undefined ||
+      raw.lat === '' ||
+      raw.lng === null ||
+      raw.lng === undefined ||
+      raw.lng === ''
+    ) {
+      return null;
+    }
     const lat = Number(raw.lat);
     const lng = Number(raw.lng);
     if (!Number.isFinite(lat) || lat < -90 || lat > 90) return null;
     if (!Number.isFinite(lng) || lng < -180 || lng > 180) return null;
 
+    // SECURITY: Clamp createdAt to a safe finite non-negative timestamp
+    const rawCreated = Number(raw.createdAt);
+    const createdAt =
+      Number.isFinite(rawCreated) && rawCreated >= 0 && rawCreated <= Date.now() + 86_400_000
+        ? Math.round(rawCreated)
+        : Date.now();
+
     return {
       id,
-      city: String(raw.city ?? 'Detected Municipality').trim().slice(0, 120),
+      city: cleanSingleLine(raw.city, 'Detected Municipality', 120),
       cat,
-      sub: String(raw.sub ?? 'Civic Hazard').trim().slice(0, 140),
-      ward: String(raw.ward ?? 'Local Zone').trim().slice(0, 120),
+      sub: cleanSingleLine(raw.sub, 'Civic Hazard', 140),
+      ward: cleanSingleLine(raw.ward, 'Local Zone', 120),
       sev: Math.min(100, Math.max(1, Math.round(Number(raw.sev) || 75))),
       conf: Math.min(100, Math.max(1, Math.round(Number(raw.conf) || 90))),
-      dept: String(raw.dept ?? 'Public Works Department (PWD)').trim().slice(0, 140),
+      dept: cleanSingleLine(raw.dept, 'Public Works Department (PWD)', 140),
       st,
-      upvotes: Math.max(0, Math.round(Number(raw.upvotes) || 1)),
-      affected: Math.max(1, Math.round(Number(raw.affected) || 100)),
-      cost: Math.max(0, Math.round(Number(raw.cost) || 10000)),
+      upvotes: Math.min(100_000, Math.max(0, Math.round(Number(raw.upvotes) || 1))),
+      affected: Math.min(10_000_000, Math.max(1, Math.round(Number(raw.affected) || 100))),
+      cost: Math.min(100_000_000, Math.max(0, Math.round(Number(raw.cost) || 10000))),
       slaHours: Math.max(1, Math.min(720, Math.round(Number(raw.slaHours) || 48))),
-      createdAt: Number.isFinite(Number(raw.createdAt)) ? Number(raw.createdAt) : Date.now(),
+      createdAt,
       lat: +lat.toFixed(5),
       lng: +lng.toFixed(5),
-      officer: String(raw.officer ?? 'Er. R.K. Sharma (JE)').trim().slice(0, 100),
+      officer: cleanSingleLine(raw.officer, 'Er. R.K. Sharma (JE)', 100),
       rating: Math.min(5, Math.max(0, Math.round(Number(raw.rating) || 0))),
-      notes: String(raw.notes ?? '').trim().slice(0, 2000),
-      grievanceLetter: String(raw.grievanceLetter ?? '').trim().slice(0, 4000),
+      notes: cleanMultiline(raw.notes, 2000),
+      grievanceLetter: cleanMultiline(raw.grievanceLetter, 4000),
       photoData: sanitizePhotoDataUrl(raw.photoData ?? raw.photo_data),
     };
   }

@@ -11,15 +11,22 @@ import { AdminPortal } from './components/AdminPortal';
 import { GeoMapCard } from './components/GeoMapCard';
 import { GeoPickerModal } from './components/GeoPickerModal';
 import { TicketDrawerModal } from './components/TicketDrawerModal';
+// ANIM: Lightweight IntersectionObserver & requestAnimationFrame count-up hooks
+import { useCountUp, useInViewOnce } from './lib/useMotionEffects';
 import {
+  ALLOWED_UPLOAD_IMAGE_TYPES,
+  MAX_UPLOAD_FILE_BYTES,
   compressAndAnonymizeImage,
   compressDataUrlForStorage,
   enqueueOfflineTicket,
   extractExifGps,
   generatePdfWithQr,
   getOfflineQueue,
+  isSafeRasterDataUrl,
+  removeOfflineTicket,
   reverseGeocodeLocation,
   safeJsonParse,
+  sanitizeWhatsAppPhone,
   triggerFileDownload,
 } from './lib/browserUtils';
 import {
@@ -41,6 +48,7 @@ import {
   computeSmartTriage,
   detectHotspot,
   findNearbyDuplicate,
+  generateCollisionSafeTicketId,
   generateUniqueTicketId,
   getGaugeOffset,
   getStatusColor,
@@ -155,14 +163,19 @@ export default function App() {
   );
   const [tickets, setTickets] = useState<CivicTicket[]>(() => {
     const saved = safeJsonParse<CivicTicket[]>(localStorage.getItem('cp_tickets_v4'), []);
-    return saved.length > 0
-      ? saved
-      : seedTicketsNear(
-          DEFAULT_COORDS.lat,
-          DEFAULT_COORDS.lng,
-          'New Delhi, Delhi',
-          'Raisina Hill (110001)'
-        );
+    if (saved.length > 0) {
+      // SECURITY: Strip any tampered/non-raster photoData URLs restored from localStorage
+      return saved.map((t) => ({
+        ...t,
+        photoData: t.photoData && isSafeRasterDataUrl(t.photoData) ? t.photoData : '',
+      }));
+    }
+    return seedTicketsNear(
+      DEFAULT_COORDS.lat,
+      DEFAULT_COORDS.lng,
+      'New Delhi, Delhi',
+      'Raisina Hill (110001)'
+    );
   });
   const [depts, setDepts] = useState<Record<HazardCategory, DeptInfo>>(() =>
     safeJsonParse<Record<HazardCategory, DeptInfo>>(
@@ -328,7 +341,10 @@ export default function App() {
       try {
         const res = await fetch('/api/tickets', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
           body: JSON.stringify({ ticket }),
         });
         const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
@@ -344,6 +360,36 @@ export default function App() {
     },
     [refreshQueueCount]
   );
+
+  // FIX: Flush IndexedDB offline-queued queries back to POST /api/tickets when online so queued queries are never lost
+  const flushOfflineQueue = useCallback(async (): Promise<number> => {
+    if (!navigator.onLine) return 0;
+    const queued = await getOfflineQueue();
+    if (queued.length === 0) return 0;
+    let flushed = 0;
+    for (const ticket of queued) {
+      try {
+        const res = await fetch('/api/tickets', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({ ticket }),
+        });
+        const data = (await res.json().catch(() => ({}))) as { ok?: boolean };
+        if (res.ok && data.ok) {
+          await removeOfflineTicket(ticket.id);
+          flushed += 1;
+        }
+      } catch {
+        // Keep remaining items queued until backend recovers
+        break;
+      }
+    }
+    await refreshQueueCount();
+    return flushed;
+  }, [refreshQueueCount]);
 
   const loadTicketsFromBackend = useCallback(async () => {
     if (!navigator.onLine) return;
@@ -470,12 +516,21 @@ export default function App() {
   // Initial mount effects
   useEffect(() => {
     autoDetectGeoLocation(true);
-    void refreshQueueCount();
-    void loadTicketsFromBackend();
+    void (async () => {
+      await flushOfflineQueue();
+      await refreshQueueCount();
+      await loadTicketsFromBackend();
+    })();
 
     const onOnline = () => {
       setIsOnline(true);
-      void refreshQueueCount();
+      void (async () => {
+        const flushed = await flushOfflineQueue();
+        await loadTicketsFromBackend();
+        if (flushed > 0) {
+          showToast(`Synced ${flushed} queued report(s) to database.`);
+        }
+      })();
     };
     const onOffline = () => {
       setIsOnline(false);
@@ -505,7 +560,7 @@ export default function App() {
       window.removeEventListener('hashchange', onHashChange);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [autoDetectGeoLocation, loadTicketsFromBackend, refreshQueueCount]);
+  }, [autoDetectGeoLocation, flushOfflineQueue, loadTicketsFromBackend, refreshQueueCount, showToast]);
 
   // Derived data
   const metrics = useMemo(() => computeDashboardMetrics(tickets), [tickets]);
@@ -538,8 +593,13 @@ export default function App() {
 
   // Handlers
   const handleFileSelected = async (file: File | undefined) => {
-    if (!file || !file.type.startsWith('image/')) {
-      showToast('Please select a valid JPG/PNG image.', true);
+    // SECURITY: Enforce explicit raster image MIME allowlist (blocks SVG XSS) and 10 MB size cap
+    if (!file || !ALLOWED_UPLOAD_IMAGE_TYPES.has(file.type.toLowerCase())) {
+      showToast('Please select a valid JPG, PNG, or WebP image.', true);
+      return;
+    }
+    if (file.size <= 0 || file.size > MAX_UPLOAD_FILE_BYTES) {
+      showToast('Image exceeds the 10 MB upload limit. Please select a smaller photo.', true);
       return;
     }
     const exif = await extractExifGps(file);
@@ -667,6 +727,11 @@ export default function App() {
     }
 
     const userNotes = description.trim();
+    // FIX: Prevent blank submissions when user is in Text or Voice mode without a photo
+    if ((inputMode === 'text' || inputMode === 'voice') && !userNotes && !isCustomUpload) {
+      showToast('Please describe the civic hazard (or attach a photo) before submitting.', true);
+      return;
+    }
     const noteCheck = validateCitizenNotes(userNotes);
     if (!noteCheck.ok) {
       showToast(noteCheck.error || 'Invalid text input.', true);
@@ -675,7 +740,8 @@ export default function App() {
 
     setSubmitting(true);
     try {
-      const id = generateUniqueTicketId(tickets);
+      // FIX: Use collision-safe ID (real date + random suffix) so concurrent or multi-device queries never overwrite each other
+      const id = generateCollisionSafeTicketId(tickets);
       const storedPhoto = isCustomUpload
         ? await compressDataUrlForStorage(imageDataUrl, 800, 0.72)
         : '';
@@ -716,7 +782,9 @@ export default function App() {
       const waText = encodeURIComponent(
         `${finalLetter}\nGeoMap: https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=17/${lat}/${lng}`
       );
-      const waUrl = `https://wa.me/${dept.phone}?text=${waText}`;
+      // SECURITY: Sanitize department phone to digits only to prevent WhatsApp URL manipulation
+      const safePhone = sanitizeWhatsAppPhone(dept.phone);
+      const waUrl = `https://wa.me/${safePhone}?text=${waText}`;
 
       if (!navigator.onLine) {
         await enqueueOfflineTicket(newTicket);
@@ -729,7 +797,11 @@ export default function App() {
         if (saved.ok) {
           showToast(`Dispatched ${id} to ${dept.name} & synced to database (+25 XP)`);
         } else {
-          showToast(`${id} saved locally & queued for database sync (+25 XP)`, true);
+          // FIX: Surface the actual database sync failure clearly instead of masking it
+          showToast(
+            `Database save failed (${saved.reason || 'server unavailable'}). ${id} queued locally for auto-retry.`,
+            true
+          );
         }
       }
     } finally {
@@ -784,7 +856,13 @@ export default function App() {
         storage?: string;
       };
       if (!res.ok || !data.ok) throw new Error('Health check failed');
-      showToast(`Civic Registry Online (${data.storage || 'Database Synced'})`);
+      // FIX: Also flush any pending offline-queued tickets when verifying online health
+      const flushed = await flushOfflineQueue();
+      showToast(
+        flushed > 0
+          ? `Civic Registry Online (${data.storage || 'Database Synced'}) • Synced ${flushed} queued report(s)`
+          : `Civic Registry Online (${data.storage || 'Database Synced'})`
+      );
       await loadTicketsFromBackend();
     } catch {
       showToast('Backend unreachable (running in offline/local mode)', true);
@@ -846,23 +924,26 @@ export default function App() {
   const handleAdminOverrideTicket = async (
     ticket: CivicTicket,
     token: string
-  ) => {
+  ): Promise<boolean> => {
     try {
-      await fetch('/api/admin/tickets/override', {
+      const res = await fetch('/api/admin/tickets/override', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          Accept: 'application/json',
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({ ticket }),
       });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean };
+      return Boolean(res.ok && data.ok);
     } catch {
-      // Fallback already persisted locally
+      return false;
     }
   };
 
-  const handleHydrateAdminState = async (token: string) => {
-    await loadTicketsFromBackend();
+  // FIX: Hydrate admin console directly from authenticated GET /api/admin/state (including authoritative DB tickets)
+  const handleHydrateAdminState = useCallback(async (token: string) => {
     try {
       const res = await fetch('/api/admin/state', {
         headers: {
@@ -872,6 +953,7 @@ export default function App() {
       });
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
+        tickets?: CivicTicket[];
         officers?: OfficerRecord[];
         departments?: Array<{
           catKey: HazardCategory;
@@ -883,6 +965,28 @@ export default function App() {
         auditLogs?: string[];
       };
       if (!res.ok || !data.ok) return;
+      if (Array.isArray(data.tickets)) {
+        const queued = await getOfflineQueue();
+        const merged = new Map<string, CivicTicket>();
+        for (const t of data.tickets) {
+          if (t && t.id) {
+            merged.set(t.id, {
+              ...t,
+              photoData: t.photoData && isSafeRasterDataUrl(t.photoData) ? t.photoData : '',
+            });
+          }
+        }
+        for (const qt of queued) {
+          if (qt && qt.id && !merged.has(qt.id)) {
+            merged.set(qt.id, qt);
+          }
+        }
+        setTickets(
+          [...merged.values()].sort(
+            (a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0)
+          )
+        );
+      }
       if (Array.isArray(data.officers) && data.officers.length > 0) {
         setOfficers(data.officers);
       }
@@ -901,13 +1005,13 @@ export default function App() {
           return next;
         });
       }
-      if (Array.isArray(data.auditLogs) && data.auditLogs.length > 0) {
+      if (Array.isArray(data.auditLogs)) {
         setAuditLogs(data.auditLogs);
       }
     } catch {
       // Keep cached state if unreachable
     }
-  };
+  }, []);
 
   const handleAdminEscalate = (id: string, token: string) => {
     const existing = tickets.find((t) => t.id === id);
@@ -917,8 +1021,15 @@ export default function App() {
       createdAt: existing.createdAt - 3600000 * 30,
     };
     setTickets((prev) => prev.map((t) => (t.id === id ? target : t)));
-    void handleAdminOverrideTicket(target, token);
-    showToast(`Escalated SLA for ${id} & synced to database`);
+    // FIX: Only confirm database sync after the authenticated override request succeeds
+    void handleAdminOverrideTicket(target, token).then((ok) => {
+      showToast(
+        ok
+          ? `Escalated SLA for ${id} & synced to database`
+          : `Failed to sync SLA escalation for ${id} to database.`,
+        !ok
+      );
+    });
   };
 
   const handleAdminForceResolve = (id: string, token: string) => {
@@ -926,8 +1037,15 @@ export default function App() {
     if (!existing) return;
     const target: CivicTicket = { ...existing, st: 'Resolved' };
     setTickets((prev) => prev.map((t) => (t.id === id ? target : t)));
-    void handleAdminOverrideTicket(target, token);
-    showToast(`Force-resolved ${id} & synced to database`);
+    // FIX: Only confirm database sync after the authenticated override request succeeds
+    void handleAdminOverrideTicket(target, token).then((ok) => {
+      showToast(
+        ok
+          ? `Force-resolved ${id} & synced to database`
+          : `Failed to sync force-resolve for ${id} to database.`,
+        !ok
+      );
+    });
   };
 
   const handleAdminAddOfficer = (email: string, dept: HazardCategory, token: string) => {
@@ -970,10 +1088,12 @@ export default function App() {
       ...prev,
       [key]: { ...prev[key], name, helpline },
     }));
+    // FIX: Verify PUT /api/admin/departments response before showing database save confirmation
     void fetch('/api/admin/departments', {
       method: 'PUT',
       headers: {
         'Content-Type': 'application/json',
+        Accept: 'application/json',
         Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify({
@@ -983,8 +1103,18 @@ export default function App() {
         email: current?.email ?? '',
         phone: current?.phone ?? '',
       }),
-    }).catch(() => {});
-    showToast(`Saved ${key} department directory to database`);
+    })
+      .then(async (res) => {
+        const data = (await res.json().catch(() => ({}))) as { ok?: boolean };
+        if (res.ok && data.ok) {
+          showToast(`Saved ${key} department directory to database`);
+        } else {
+          showToast(`Failed to save ${key} department to database.`, true);
+        }
+      })
+      .catch(() => {
+        showToast(`Failed to save ${key} department to database.`, true);
+      });
   };
 
   const handleAdminLogAudit = (actor: string, action: string, token: string) => {
@@ -1020,6 +1150,45 @@ export default function App() {
     { label: 'North Sector', health: 82, trend: '+5%', color: '#60a5fa' },
     { label: 'East Corridor', health: 69, trend: '-2%', color: '#fb923c' },
     { label: 'South Ring', health: 85, trend: '+6%', color: '#8b5cf6' },
+  ];
+
+  // ANIM: Scroll-triggered (play-once) viewport observers for charts, gauges, and bottom panels
+  const kpiSection = useInViewOnce<HTMLElement>({ threshold: 0.08 });
+  const gaugeSection = useInViewOnce<HTMLDivElement>({ threshold: 0.1 });
+  const ledgerSection = useInViewOnce<HTMLElement>({ threshold: 0.1 });
+  const analyticsSection = useInViewOnce<HTMLElement>({ threshold: 0.1 });
+  const geoHealthSection = useInViewOnce<HTMLElement>({ threshold: 0.1 });
+
+  // ANIM: Interactive hover sync between donut slices / geo-zone polygons and their legends
+  const [hoveredDonutCat, setHoveredDonutCat] = useState<string | null>(null);
+  const [hoveredZoneIdx, setHoveredZoneIdx] = useState<number | null>(null);
+
+  // ANIM: Smooth count-up numbers for KPI metrics, severity gauge, confidence, and geo-zone scores
+  const animTotal = useCountUp(metrics.total, kpiSection.inView, { duration: 950 });
+  const animResolvedPct = useCountUp(metrics.resolvedPct, kpiSection.inView, { duration: 1000 });
+  const animCritical = useCountUp(metrics.critical, kpiSection.inView, { duration: 950 });
+  const animSlaPct = useCountUp(metrics.slaPct, kpiSection.inView, { duration: 1000 });
+  const animTriageTime = useCountUp(Number(analysis.tt) || 0.2, kpiSection.inView, {
+    duration: 900,
+    decimals: 1,
+  });
+  const animCitizens = useCountUp(metrics.citizensHelped, kpiSection.inView, { duration: 1200 });
+  const animInfraCost = useCountUp(metrics.totalCost, kpiSection.inView, { duration: 1250 });
+
+  const animSeverity = useCountUp(analysis.severity, gaugeSection.inView, { duration: 1100 });
+  const animConfidence = useCountUp(analysis.confidence, gaugeSection.inView, { duration: 1050 });
+  const animAffected = useCountUp(analysis.affected_people_estimate, gaugeSection.inView, {
+    duration: 1100,
+  });
+  const animRepairCost = useCountUp(Number(analysis.estimated_cost_inr) || 0, gaugeSection.inView, {
+    duration: 1150,
+  });
+
+  const animZoneHealth = [
+    useCountUp(geoZones[0].health, geoHealthSection.inView, { duration: 1050 }),
+    useCountUp(geoZones[1].health, geoHealthSection.inView, { duration: 1100 }),
+    useCountUp(geoZones[2].health, geoHealthSection.inView, { duration: 1150 }),
+    useCountUp(geoZones[3].health, geoHealthSection.inView, { duration: 1200 }),
   ];
 
   return (
@@ -1356,75 +1525,93 @@ export default function App() {
           {/* VIEW 1: COMMAND CENTER DASHBOARD */}
           {activeView === 'dashboard' && (
             <div className="page-section">
-              <section className="kpi-grid" aria-label="Real-Time Civic Metrics">
-                <div className="kpi-card kpi-blue">
+              {/* ANIM: KPI metric counters + progressive sparkline draw-in on viewport entry */}
+              <section
+                ref={kpiSection.ref}
+                data-visible={kpiSection.inView ? 'true' : 'false'}
+                className="kpi-grid"
+                aria-label="Real-Time Civic Metrics"
+              >
+                <div className="kpi-card kpi-blue anim-enter">
                   <div className="kpi-icon">🛡️</div>
                   <div className="kpi-info">
                     <div className="kpi-label">{dict.kpiTotal}</div>
                     <div className="kpi-val-row">
                       <span className="kpi-val" data-testid="kpi-total">
-                        {metrics.total.toLocaleString()}
+                        {animTotal.toLocaleString()}
                       </span>
-                      <span className="kpi-delta">{metrics.resolvedPct}% resolved</span>
+                      <span className="kpi-delta">{animResolvedPct}% resolved</span>
                     </div>
                   </div>
-                  <svg className="kpi-spark" viewBox="0 0 70 34">
+                  <svg className="kpi-spark" viewBox="0 0 70 34" aria-hidden="true">
                     <path
+                      className="kpi-spark-path"
+                      pathLength={100}
                       d="M2 30 L16 25 L28 27 L42 15 L54 18 L68 4"
                       stroke="#60a5fa"
                       strokeWidth="2.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
                       fill="none"
                     />
                   </svg>
                 </div>
 
-                <div className="kpi-card kpi-red">
+                <div className="kpi-card kpi-red anim-enter anim-delay-1">
                   <div className="kpi-icon">⚠️</div>
                   <div className="kpi-info">
                     <div className="kpi-label">{dict.kpiCrit}</div>
                     <div className="kpi-val-row">
-                      <span className="kpi-val">{metrics.critical.toLocaleString()}</span>
-                      <span className="kpi-delta">{metrics.slaPct}% SLA</span>
+                      <span className="kpi-val">{animCritical.toLocaleString()}</span>
+                      <span className="kpi-delta">{animSlaPct}% SLA</span>
                     </div>
                   </div>
-                  <svg className="kpi-spark" viewBox="0 0 70 34">
+                  <svg className="kpi-spark" viewBox="0 0 70 34" aria-hidden="true">
                     <path
+                      className="kpi-spark-path"
+                      pathLength={100}
                       d="M2 29 L18 26 L30 20 L44 23 L56 12 L68 6"
                       stroke="#f472b6"
                       strokeWidth="2.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
                       fill="none"
                     />
                   </svg>
                 </div>
 
-                <div className="kpi-card kpi-green">
+                <div className="kpi-card kpi-green anim-enter anim-delay-2">
                   <div className="kpi-icon">⚡</div>
                   <div className="kpi-info">
                     <div className="kpi-label">{dict.kpiTime}</div>
                     <div className="kpi-val-row">
-                      <span className="kpi-val">{analysis.tt}s</span>
+                      <span className="kpi-val">{animTriageTime.toFixed(1)}s</span>
                       <span className="kpi-check">✓</span>
                     </div>
                   </div>
-                  <svg className="kpi-spark" viewBox="0 0 70 34">
+                  <svg className="kpi-spark" viewBox="0 0 70 34" aria-hidden="true">
                     <path
+                      className="kpi-spark-path"
+                      pathLength={100}
                       d="M2 28 L18 23 L32 25 L46 14 L58 16 L68 5"
                       stroke="#34d399"
                       strokeWidth="2.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
                       fill="none"
                     />
                   </svg>
                 </div>
 
-                <div className="kpi-card kpi-amber">
+                <div className="kpi-card kpi-amber anim-enter anim-delay-3">
                   <div className="kpi-icon">🌿</div>
                   <div className="kpi-info">
                     <div className="kpi-label">{dict.kpiImpact}</div>
                     <div className="kpi-val kpi-val-impact">
-                      {metrics.citizensHelped.toLocaleString()} Citizens
+                      {animCitizens.toLocaleString()} Citizens
                     </div>
                     <div className="kpi-sub">
-                      Est. ₹{metrics.totalCost.toLocaleString('en-IN')} infra value
+                      Est. ₹{animInfraCost.toLocaleString('en-IN')} infra value
                     </div>
                   </div>
                 </div>
@@ -1434,7 +1621,8 @@ export default function App() {
               <section className="workspace-grid" aria-label="Civic Hazard Reporting and Triage Workspace">
                 {/* LEFT: REPORT A CIVIC HAZARD */}
                 {/* SEO: Semantic section landmark for the civic hazard report form */}
-                <section className="report-card" aria-labelledby="report-hazard-heading">
+                {/* ANIM: Staggered panel entrance */}
+                <section className="report-card anim-enter anim-delay-1" aria-labelledby="report-hazard-heading">
                   <div className="card-head">
                     <div className="head-badge" aria-hidden="true">📷</div>
                     <div>
@@ -1739,10 +1927,41 @@ export default function App() {
                       </button>
                     </div>
                   </div>
+
+                  <div className="report-footer-stack">
+                    <div className="dispatch-readiness-box">
+                      <div className="readiness-top">
+                        <span className="readiness-title">
+                          <span className="readiness-dot" aria-hidden="true" />
+                          Municipal Dispatch Ready
+                        </span>
+                        <span className="readiness-sla mono">{analysis.SLA}</span>
+                      </div>
+                      <div className="readiness-meta">
+                        <span>✓ {analysis.category} Wing</span>
+                        <span>✓ {isCustomUpload ? 'Photo Attached' : 'Geo-Verified'}</span>
+                        <span>✓ {isOnline ? 'Live Registry' : 'Offline Queue'}</span>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="analyze-btn !mt-0"
+                      disabled={submitting}
+                      onClick={() => void handleDispatchTicket()}
+                    >
+                      <span>
+                        {submitting
+                          ? '⏳ Dispatching Report…'
+                          : '🚀 Submit & Dispatch Report →'}
+                      </span>
+                    </button>
+                  </div>
                 </section>
 
                 {/* CENTER: INSTANT SMART TRIAGE & EXPLAINABILITY */}
-                <section className="center-col" aria-label="Civic Hazard Triage Assessment">
+                {/* ANIM: Staggered panel entrance */}
+                <section className="center-col anim-enter anim-delay-2" aria-label="Civic Hazard Triage Assessment">
                   <article className="analysis-shell">
                     <div className="analysis-banner">
                       <div className="banner-left">
@@ -1802,10 +2021,15 @@ export default function App() {
                       </div>
                     )}
 
-                    <div className="analysis-top">
+                    {/* ANIM: Radial severity gauge arc sweep, confidence bar scaleX fill, and count-up stats */}
+                    <div
+                      ref={gaugeSection.ref}
+                      data-visible={gaugeSection.inView ? 'true' : 'false'}
+                      className="analysis-top"
+                    >
                       <div className="gauge-card">
                         <div className="gauge-wrap">
-                          <svg width="130" height="92" viewBox="0 0 140 100">
+                          <svg width="130" height="92" viewBox="0 0 140 100" aria-hidden="true">
                             <defs>
                               <linearGradient id="gaugeGrad" x1="0%" y1="100%" x2="100%" y2="0%">
                                 <stop offset="0%" stopColor="#E5484D" />
@@ -1828,11 +2052,13 @@ export default function App() {
                               strokeWidth="13"
                               strokeLinecap="round"
                               strokeDasharray="226"
-                              strokeDashoffset={getGaugeOffset(analysis.severity)}
+                              strokeDashoffset={
+                                gaugeSection.inView ? getGaugeOffset(analysis.severity) : 226
+                              }
                             />
                           </svg>
                           <div className="gauge-center">
-                            <div className="gauge-num">{analysis.severity}</div>
+                            <div className="gauge-num">{animSeverity}</div>
                             <div className="gauge-denom">/100</div>
                           </div>
                           <div
@@ -1858,11 +2084,11 @@ export default function App() {
                           </div>
                           <div className="meta-item">
                             <small>
-                              AI Confidence: <b>{analysis.confidence}%</b>
+                              AI Confidence: <b>{animConfidence}%</b>
                             </small>
                             <div className="conf-bar">
                               <div
-                                className="conf-fill"
+                                className="conf-fill conf-fill-anim"
                                 style={{ width: `${analysis.confidence}%` }}
                               />
                             </div>
@@ -1870,8 +2096,8 @@ export default function App() {
                           <div className="meta-item">
                             <small>Impact &amp; Est. Repair Cost</small>
                             <strong>
-                              👥 ~{analysis.affected_people_estimate} citizens • ₹
-                              {Number(analysis.estimated_cost_inr).toLocaleString('en-IN')}
+                              👥 ~{animAffected} citizens • ₹
+                              {animRepairCost.toLocaleString('en-IN')}
                             </strong>
                           </div>
                         </div>
@@ -1968,7 +2194,8 @@ export default function App() {
                 </section>
 
                 {/* RIGHT: LEAFLET MAP + TRILINGUAL GRIEVANCE LETTER */}
-                <div className="right-col">
+                {/* ANIM: Staggered panel entrance */}
+                <div className="right-col anim-enter anim-delay-3">
                   <GeoMapCard
                     lat={lat}
                     lng={lng}
@@ -2134,7 +2361,13 @@ export default function App() {
               {/* BOTTOM 3-COLUMN: LEDGER + ANALYTICS + GEO-ZONE HEALTH */}
               <section className="bottom-grid" aria-label="Civic Ledger, City Analytics, and Geo-Zone Health">
                 {/* SEO: Semantic section landmark and h2 heading */}
-                <section className="dark-panel" aria-labelledby="live-ledger-heading">
+                {/* ANIM: Scroll-triggered reveal (plays once) */}
+                <section
+                  ref={ledgerSection.ref}
+                  data-visible={ledgerSection.inView ? 'true' : 'false'}
+                  className="dark-panel anim-reveal anim-stagger-1"
+                  aria-labelledby="live-ledger-heading"
+                >
                   <div className="panel-head">
                     <h2 id="live-ledger-heading" className="panel-title m-0">
                       <span className="text-[#FF9F1C] animate-pulse" aria-hidden="true">((●))</span>
@@ -2191,7 +2424,13 @@ export default function App() {
                 </section>
 
                 {/* SEO: Semantic section landmark and h2 heading for City Analytics */}
-                <section className="dark-panel" aria-labelledby="city-analytics-heading">
+                {/* ANIM: Scroll-triggered line/area draw-in + donut slice sweep-in with legend hover sync */}
+                <section
+                  ref={analyticsSection.ref}
+                  data-visible={analyticsSection.inView ? 'true' : 'false'}
+                  className="dark-panel anim-reveal anim-stagger-2"
+                  aria-labelledby="city-analytics-heading"
+                >
                   <div className="panel-head">
                     <h2 id="city-analytics-heading" className="panel-title m-0">
                       <span aria-hidden="true">📊</span>
@@ -2212,18 +2451,25 @@ export default function App() {
                   </div>
                   <div className="analytics-body">
                     <div>
+                      {/* ANIM: Keyed by trendRange so switching 7D/30D/90D smoothly redraws the line and fades the area */}
                       <svg viewBox="0 0 210 88" width="100%" height="84" aria-hidden="true">
-                        <path
-                          d={TREND_PATHS[trendRange].area}
-                          fill="rgba(255,159,28,.28)"
-                        />
-                        <path
-                          d={TREND_PATHS[trendRange].line}
-                          fill="none"
-                          stroke="#FF9F1C"
-                          strokeWidth="2.5"
-                          strokeLinecap="round"
-                        />
+                        <g key={trendRange}>
+                          <path
+                            className="trend-area-path"
+                            d={TREND_PATHS[trendRange].area}
+                            fill="rgba(255,159,28,.28)"
+                          />
+                          <path
+                            className="trend-line-path"
+                            pathLength={100}
+                            d={TREND_PATHS[trendRange].line}
+                            fill="none"
+                            stroke="#FF9F1C"
+                            strokeWidth="2.5"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        </g>
                       </svg>
                       <div className="predictive-box">
                         🔮 Forecast: {categoryBreakdown.top.cat} tickets lead (
@@ -2238,24 +2484,46 @@ export default function App() {
                         className="shrink-0"
                         aria-hidden="true"
                       >
-                        {categoryBreakdown.segments.map((seg) => (
-                          <circle
-                            key={seg.cat}
-                            cx="40"
-                            cy="40"
-                            r="28"
-                            fill="none"
-                            stroke={seg.color}
-                            strokeWidth="13"
-                            strokeDasharray={`${seg.dash.toFixed(1)} 176`}
-                            strokeDashoffset={(-seg.offset).toFixed(1)}
-                            transform="rotate(-90 40 40)"
-                          />
-                        ))}
+                        {categoryBreakdown.segments.map((seg, idx) => {
+                          const isHovered = hoveredDonutCat === seg.cat;
+                          const isDimmed =
+                            hoveredDonutCat !== null && hoveredDonutCat !== seg.cat;
+                          return (
+                            <circle
+                              key={seg.cat}
+                              className={`donut-slice ${isHovered ? 'is-hovered' : ''} ${
+                                isDimmed ? 'is-dimmed' : ''
+                              }`}
+                              cx="40"
+                              cy="40"
+                              r="28"
+                              fill="none"
+                              stroke={seg.color}
+                              strokeWidth="13"
+                              strokeDasharray={
+                                analyticsSection.inView ? `${seg.dash.toFixed(1)} 176` : '0 176'
+                              }
+                              strokeDashoffset={(-seg.offset).toFixed(1)}
+                              style={{ transitionDelay: `${idx * 100}ms` }}
+                              transform="rotate(-90 40 40)"
+                              onMouseEnter={() => setHoveredDonutCat(seg.cat)}
+                              onMouseLeave={() => setHoveredDonutCat(null)}
+                            >
+                              <title>{`${seg.cat}: ${seg.pct}%`}</title>
+                            </circle>
+                          );
+                        })}
                       </svg>
                       <div className="legend-list">
                         {categoryBreakdown.segments.map((seg) => (
-                          <div className="legend-row" key={seg.cat}>
+                          <div
+                            className={`legend-row legend-row-interactive ${
+                              hoveredDonutCat === seg.cat ? 'is-hovered' : ''
+                            }`}
+                            key={seg.cat}
+                            onMouseEnter={() => setHoveredDonutCat(seg.cat)}
+                            onMouseLeave={() => setHoveredDonutCat(null)}
+                          >
                             <span className="legend-left">
                               <i
                                 className="leg-dot"
@@ -2272,7 +2540,13 @@ export default function App() {
                 </section>
 
                 {/* SEO: Semantic section landmark and h2 heading for Geo-Zone Civic Health */}
-                <section className="dark-panel" aria-labelledby="geozone-health-heading">
+                {/* ANIM: Scroll-triggered staggered polygon map reveal + count-up health scores */}
+                <section
+                  ref={geoHealthSection.ref}
+                  data-visible={geoHealthSection.inView ? 'true' : 'false'}
+                  className="dark-panel anim-reveal anim-stagger-3"
+                  aria-labelledby="geozone-health-heading"
+                >
                   <div className="panel-head">
                     <h2 id="geozone-health-heading" className="panel-title m-0">
                       <span aria-hidden="true">🏆</span>
@@ -2287,43 +2561,66 @@ export default function App() {
                       className="shrink-0"
                     >
                       <polygon
-                        className="ward-poly"
+                        className={`ward-poly ward-poly-anim ${hoveredZoneIdx === 2 ? 'is-hovered' : ''}`}
                         points="32,12 62,10 68,38 42,46 24,34"
                         fill="#fb923c"
                         stroke="#0c1d3d"
                         strokeWidth="2"
-                      />
+                        onMouseEnter={() => setHoveredZoneIdx(2)}
+                        onMouseLeave={() => setHoveredZoneIdx(null)}
+                      >
+                        <title>East Corridor: 69/100 (-2%)</title>
+                      </polygon>
                       <polygon
-                        className="ward-poly"
+                        className={`ward-poly ward-poly-anim ${hoveredZoneIdx === 1 ? 'is-hovered' : ''}`}
                         points="62,10 88,26 84,54 68,38"
                         fill="#60a5fa"
                         stroke="#0c1d3d"
                         strokeWidth="2"
-                      />
+                        onMouseEnter={() => setHoveredZoneIdx(1)}
+                        onMouseLeave={() => setHoveredZoneIdx(null)}
+                      >
+                        <title>North Sector: 82/100 (+5%)</title>
+                      </polygon>
                       <polygon
-                        className="ward-poly"
+                        className={`ward-poly ward-poly-anim ${hoveredZoneIdx === 0 ? 'is-hovered' : ''}`}
                         points="24,34 42,46 48,84 18,76 12,50"
                         fill="#2563eb"
                         stroke="#0c1d3d"
                         strokeWidth="2"
-                      />
+                        onMouseEnter={() => setHoveredZoneIdx(0)}
+                        onMouseLeave={() => setHoveredZoneIdx(null)}
+                      >
+                        <title>Core Pin (500m): 76/100 (+4%)</title>
+                      </polygon>
                       <polygon
-                        className="ward-poly"
+                        className={`ward-poly ward-poly-anim ${hoveredZoneIdx === 3 ? 'is-hovered' : ''}`}
                         points="42,46 68,38 72,74 48,84"
                         fill="#8b5cf6"
                         stroke="#0c1d3d"
                         strokeWidth="2"
-                      />
+                        onMouseEnter={() => setHoveredZoneIdx(3)}
+                        onMouseLeave={() => setHoveredZoneIdx(null)}
+                      >
+                        <title>South Ring: 85/100 (+6%)</title>
+                      </polygon>
                     </svg>
                     <div className="legend-list">
-                      {geoZones.map((z) => (
-                        <div className="legend-row" key={z.label}>
+                      {geoZones.map((z, idx) => (
+                        <div
+                          className={`legend-row legend-row-interactive ${
+                            hoveredZoneIdx === idx ? 'is-hovered' : ''
+                          }`}
+                          key={z.label}
+                          onMouseEnter={() => setHoveredZoneIdx(idx)}
+                          onMouseLeave={() => setHoveredZoneIdx(null)}
+                        >
                           <span className="legend-left">
                             <i className="leg-dot" style={{ background: z.color }} />
                             {z.label}
                           </span>
                           <b>
-                            {z.health}/100{' '}
+                            {animZoneHealth[idx]}/100{' '}
                             <small className="text-emerald-300">{z.trend}</small>
                           </b>
                         </div>

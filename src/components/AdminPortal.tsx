@@ -96,6 +96,12 @@ export function AdminPortal({
       });
   }, [gateOpen, session]);
 
+    // FIX: Re-hydrate latest tickets and admin records whenever an authenticated admin reopens the console
+  useEffect(() => {
+    if (!gateOpen || !session?.token) return;
+    void onHydrateAdminState(session.token);
+  }, [gateOpen, session?.token, onHydrateAdminState]);
+
   if (!gateOpen) return null;
 
   const handleAuthSubmit = async (e: FormEvent) => {
@@ -240,7 +246,11 @@ export function AdminPortal({
     );
   }
 
-  const resolvedCount = tickets.filter(
+  // FIX: Guarantee newest-first ordering in the admin Master Ticket Registry
+  const sortedTickets = [...tickets].sort(
+    (a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0)
+  );
+  const resolvedCount = sortedTickets.filter(
     (t) => t.st === 'Resolved' || t.st === 'Citizen-Confirmed'
   ).length;
 
@@ -314,7 +324,15 @@ export function AdminPortal({
                 </tr>
               </thead>
               <tbody>
-                {tickets.map((t) => {
+                {/* FIX: Handle zero queries gracefully with an explicit empty-state row */}
+                {sortedTickets.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="text-center text-slate-400 py-4">
+                      No civic queries recorded in the database yet.
+                    </td>
+                  </tr>
+                ) : (
+                sortedTickets.map((t) => {
                   const sla = computeEscalationLevel(t);
                   return (
                     <tr key={t.id}>
@@ -373,7 +391,8 @@ export function AdminPortal({
                       </td>
                     </tr>
                   );
-                })}
+                })
+                )}
               </tbody>
             </table>
           </div>
@@ -387,6 +406,10 @@ export function AdminPortal({
                     Citizen Query Details — {inspected.id} ({inspected.sub})
                   </strong>
                   <span className="mono text-[11px] text-slate-400">
+                    {/* FIX: Display formatted query submission date/time in admin inspection panel */}
+                    {inspected.createdAt
+                      ? `Submitted: ${new Date(inspected.createdAt).toLocaleString()} • `
+                      : ''}
                     {inspected.ward}, {inspected.city} • {inspected.lat.toFixed(5)}°,{' '}
                     {inspected.lng.toFixed(5)}°
                   </span>

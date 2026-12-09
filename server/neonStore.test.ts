@@ -187,3 +187,25 @@ test('PersistentTicketRepository validates and stores officers, departments, and
   assert.ok(sanitized);
   assert.equal(sanitized.ticket.photoData, '');
 });
+
+test('PersistentTicketRepository propagates database write errors instead of silently faking success', async () => {
+  const failingNeonRepo = new PersistentTicketRepository({
+    neonDatabaseUrl: '',
+    neonDataApiUrl: DEFAULT_NEON_DATA_API_URL,
+    neonDataApiToken: 'mock-jwt',
+    fetchImpl: async () => new Response('Service Unavailable', { status: 503 }),
+  });
+
+  await assert.rejects(
+    () => failingNeonRepo.upsert(SAMPLE_TICKET),
+    /Neon Data API write failed/
+  );
+});
+
+test('TicketStore rejects null or empty-string coordinates instead of saving Null Island (0,0)', () => {
+  const store = new TicketStore();
+  assert.equal(store.validateAndNormalize({ ...SAMPLE_TICKET, lat: null, lng: '' }), null);
+  assert.equal(store.validateAndNormalize({ ...SAMPLE_TICKET, lat: undefined, lng: 77.2 }), null);
+  assert.ok(store.validateAndNormalize({ ...SAMPLE_TICKET, lat: 0, lng: 0 }));
+});
+

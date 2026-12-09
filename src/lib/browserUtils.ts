@@ -67,6 +67,30 @@ export function safeJsonParse<T>(raw: string | null, fallback: T): T {
   }
 }
 
+// SECURITY: Strict allowlist for uploaded image MIME types (blocks image/svg+xml script payloads)
+export const ALLOWED_UPLOAD_IMAGE_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/heic',
+  'image/heif',
+]);
+export const MAX_UPLOAD_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
+
+// SECURITY: Validate raster image data URLs loaded from storage or backend
+export function isSafeRasterDataUrl(raw: unknown): boolean {
+  return (
+    typeof raw === 'string' &&
+    raw.length <= 700_000 &&
+    /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(raw.trim())
+  );
+}
+
+// SECURITY: Sanitize phone numbers before interpolating into external https://wa.me/ URLs
+export function sanitizeWhatsAppPhone(phone: string): string {
+  return String(phone ?? '').replace(/\D/g, '').slice(0, 18);
+}
+
 export async function extractExifGps(
   file: File
 ): Promise<{ lat: number; lng: number } | null> {
@@ -85,12 +109,14 @@ export async function extractExifGps(
         const tiff = offset + 8;
         const le = view.getUint16(tiff, false) === 0x4949;
         const ifd0 = tiff + view.getUint32(tiff + 4, le);
-        const entries = view.getUint16(ifd0, le);
+        // SECURITY: Bound untrusted EXIF IFD entry counts to prevent malformed-file CPU DoS
+        const entries = Math.min(128, view.getUint16(ifd0, le));
         for (let i = 0; i < entries; i++) {
           const ent = ifd0 + 2 + i * 12;
+          if (ent + 12 > view.byteLength) break;
           if (view.getUint16(ent, le) === 0x8825) {
             const gpsIfd = tiff + view.getUint32(ent + 8, le);
-            const gCount = view.getUint16(gpsIfd, le);
+            const gCount = Math.min(64, view.getUint16(gpsIfd, le));
             let latRef = 'N';
             let lngRef = 'E';
             let latArr: number[] | null = null;
@@ -103,6 +129,7 @@ export async function extractExifGps(
               );
             for (let j = 0; j < gCount; j++) {
               const gEnt = gpsIfd + 2 + j * 12;
+              if (gEnt + 12 > view.byteLength) break;
               const tag = view.getUint16(gEnt, le);
               if (tag === 1) latRef = String.fromCharCode(view.getUint8(gEnt + 8));
               if (tag === 2) latArr = readRat(tiff + view.getUint32(gEnt + 8, le));
@@ -116,12 +143,24 @@ export async function extractExifGps(
               const lng =
                 (lngArr[0] + lngArr[1] / 60 + lngArr[2] / 3600) *
                 (lngRef === 'W' ? -1 : 1);
-              return { lat, lng };
+              // SECURITY: Reject NaN or out-of-range GPS coordinates parsed from EXIF
+              if (
+                Number.isFinite(lat) &&
+                Number.isFinite(lng) &&
+                lat >= -90 &&
+                lat <= 90 &&
+                lng >= -180 &&
+                lng <= 180
+              ) {
+                return { lat, lng };
+              }
             }
           }
         }
       }
-      offset += view.getUint16(offset, false);
+      const segmentLen = view.getUint16(offset, false);
+      if (segmentLen < 2) break;
+      offset += segmentLen;
     }
   } catch {
     // Ignore non-EXIF files
@@ -281,6 +320,21 @@ export async function getOfflineQueue(): Promise<CivicTicket[]> {
     });
   } catch {
     return [];
+  }
+}
+
+// FIX: Allow removing synced tickets from IndexedDB offline queue after confirmed backend persistence
+export async function removeOfflineTicket(id: string): Promise<void> {
+  try {
+    const db = await openQueueDB();
+    await new Promise<void>((res) => {
+      const tx = db.transaction('queue', 'readwrite');
+      tx.objectStore('queue').delete(id);
+      tx.oncomplete = () => res();
+      tx.onerror = () => res();
+    });
+  } catch {
+    // Ignore IndexedDB unavailability
   }
 }
 
