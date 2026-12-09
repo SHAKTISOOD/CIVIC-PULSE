@@ -79,9 +79,16 @@ export function AdminPortal({
   useEffect(() => {
     if (!gateOpen || session) return;
     setErrorMsg('');
-    fetch('/api/admin/status')
-      .then((res) => res.json())
-      .then((data: { mode?: 'env' | 'claimed' | 'unclaimed' }) => {
+    fetch('/api/admin/status', { headers: { Accept: 'application/json' } })
+      .then(async (res) => {
+        const raw = await res.text();
+        try {
+          return JSON.parse(raw) as { mode?: 'env' | 'claimed' | 'unclaimed' };
+        } catch {
+          return {};
+        }
+      })
+      .then((data) => {
         if (data.mode) setAuthMode(data.mode);
       })
       .catch(() => {
@@ -99,15 +106,31 @@ export function AdminPortal({
       const endpoint = authMode === 'unclaimed' ? '/api/admin/claim' : '/api/admin/login';
       const res = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
         body: JSON.stringify({ email: emailInput.trim(), password: passInput }),
       });
-      const data = (await res.json()) as {
+      const raw = await res.text();
+      let data: {
         ok?: boolean;
         token?: string;
         email?: string;
         error?: string;
       };
+      try {
+        data = JSON.parse(raw) as {
+          ok?: boolean;
+          token?: string;
+          email?: string;
+          error?: string;
+        };
+      } catch {
+        throw new Error(
+          `Admin API (${endpoint}) is unavailable (HTTP ${res.status}). Ensure your serverless /api route and environment variables are deployed.`
+        );
+      }
       if (!res.ok || !data.ok || !data.token) {
         throw new Error(data.error || 'Invalid credentials');
       }

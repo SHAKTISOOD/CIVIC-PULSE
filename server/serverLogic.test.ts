@@ -106,3 +106,32 @@ test('AdminAuthManager supports first-run claim, scrypt login, Bearer verificati
     if (prevPass !== undefined) process.env.ADMIN_PASSPHRASE = prevPass;
   }
 });
+
+test('AdminAuthManager verifies env-signed stateless Bearer tokens across separate serverless instances', () => {
+  const prevEmail = process.env.ADMIN_EMAIL;
+  const prevPass = process.env.ADMIN_PASSPHRASE;
+  process.env.ADMIN_EMAIL = 'commander@civicpulse.gov';
+  process.env.ADMIN_PASSPHRASE = 'VercelStatelessPass2026!';
+  try {
+    const instanceA = new AdminAuthManager();
+    const instanceB = new AdminAuthManager();
+
+    assert.equal(instanceA.getStatus().mode, 'env');
+    const login = instanceA.login('commander@civicpulse.gov', 'VercelStatelessPass2026!');
+    assert.equal(login.ok, true);
+    if (!login.ok) return;
+
+    // Verify token issued by instanceA on a brand-new cold-start instanceB
+    const verified = instanceB.verifyBearerToken(`Bearer ${login.token}`);
+    assert.equal(verified?.email, 'commander@civicpulse.gov');
+
+    // Tampered token must be rejected
+    assert.equal(instanceB.verifyBearerToken(`Bearer ${login.token}x`), null);
+  } finally {
+    if (prevEmail === undefined) delete process.env.ADMIN_EMAIL;
+    else process.env.ADMIN_EMAIL = prevEmail;
+    if (prevPass === undefined) delete process.env.ADMIN_PASSPHRASE;
+    else process.env.ADMIN_PASSPHRASE = prevPass;
+  }
+});
+
