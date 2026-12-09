@@ -145,17 +145,28 @@ const TRIAGE_RESPONSE_SCHEMA = {
   ],
 };
 
-function resolveGeminiApiKey(): string {
-  const raw =
-    process.env.GEMINI_API_KEY ||
-    process.env.GOOGLE_API_KEY ||
-    process.env.GOOGLE_GEMINI_API_KEY ||
-    '';
-  const cleaned = raw.trim().replace(/^["']|["']$/g, '').trim();
-  if (!cleaned || cleaned === 'MY_GEMINI_API_KEY') {
-    return '';
+export function resolveGeminiApiKey(): string {
+  const candidates = [
+    process.env.GEMINI_API_KEY,
+    process.env.GOOGLE_API_KEY,
+    process.env.GOOGLE_GEMINI_API_KEY,
+    process.env.GOOGLE_AI_API_KEY,
+    process.env.GEMINI_API,
+    process.env.API_KEY,
+    process.env.VITE_GEMINI_API_KEY,
+  ];
+  for (const raw of candidates) {
+    if (!raw) continue;
+    const cleaned = raw.trim().replace(/^["']|["']$/g, '').trim();
+    if (cleaned && cleaned !== 'MY_GEMINI_API_KEY') {
+      return cleaned;
+    }
   }
-  return cleaned;
+  return '';
+}
+
+export function isVertexExpressKey(apiKey: string): boolean {
+  return apiKey.startsWith('AQ.');
 }
 
 function createGeminiClient(): GoogleGenAI | null {
@@ -165,6 +176,7 @@ function createGeminiClient(): GoogleGenAI | null {
   }
   return new GoogleGenAI({
     apiKey,
+    ...(isVertexExpressKey(apiKey) ? { vertexai: true } : {}),
     httpOptions: {
       headers: {
         'User-Agent': 'aistudio-build',
@@ -311,7 +323,7 @@ export async function runCivicTriageWithGemini(
   const ai = createGeminiClient();
   if (!ai) {
     const err = new Error(
-      'GEMINI_API_KEY is not configured on the server. Add your key in Settings > Secrets to enable live Gemini triage.'
+      'GEMINI_API_KEY is not configured on the server. Add GEMINI_API_KEY in your hosting Environment Variables (e.g. Vercel Project Settings > Environment Variables or AI Studio Settings > Secrets) and redeploy.'
     );
     (err as Error & { statusCode?: number }).statusCode = 503;
     throw err;

@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildSdkParts, normalizeTriageResult } from './gemini.ts';
+import {
+  buildSdkParts,
+  isVertexExpressKey,
+  normalizeTriageResult,
+  resolveGeminiApiKey,
+} from './gemini.ts';
 import { TicketStore } from './store.ts';
 import { AdminAuthManager } from './adminAuth.ts';
 
@@ -132,6 +137,40 @@ test('AdminAuthManager verifies env-signed stateless Bearer tokens across separa
     else process.env.ADMIN_EMAIL = prevEmail;
     if (prevPass === undefined) delete process.env.ADMIN_PASSPHRASE;
     else process.env.ADMIN_PASSPHRASE = prevPass;
+  }
+});
+
+test('resolveGeminiApiKey handles aliases, strips quotes, and detects AQ. Vertex Express keys', () => {
+  const keys = [
+    'GEMINI_API_KEY',
+    'GOOGLE_API_KEY',
+    'GOOGLE_GEMINI_API_KEY',
+    'GOOGLE_AI_API_KEY',
+    'GEMINI_API',
+    'API_KEY',
+    'VITE_GEMINI_API_KEY',
+  ] as const;
+  const saved: Record<string, string | undefined> = {};
+  for (const k of keys) {
+    saved[k] = process.env[k];
+    delete process.env[k];
+  }
+  try {
+    assert.equal(resolveGeminiApiKey(), '');
+
+    process.env.GEMINI_API_KEY = 'MY_GEMINI_API_KEY';
+    assert.equal(resolveGeminiApiKey(), '');
+
+    process.env.GEMINI_API = ' "AQ.testExpressKey123" ';
+    const resolved = resolveGeminiApiKey();
+    assert.equal(resolved, 'AQ.testExpressKey123');
+    assert.equal(isVertexExpressKey(resolved), true);
+    assert.equal(isVertexExpressKey('AIzaSyFakeKey'), false);
+  } finally {
+    for (const k of keys) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
   }
 });
 
