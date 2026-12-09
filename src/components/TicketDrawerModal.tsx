@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from 'motion/react';
 import {
   TICKET_STAGES,
   computeEscalationLevel,
@@ -22,29 +23,46 @@ export function TicketDrawerModal({
   onAdvanceStage,
   onConfirmResolution,
 }: TicketDrawerModalProps) {
-  if (!ticket) return null;
-
-  const sla = computeEscalationLevel(ticket);
-  const curIdx = TICKET_STAGES.indexOf(
-    ticket.st as (typeof TICKET_STAGES)[number]
-  );
+  const sla = ticket ? computeEscalationLevel(ticket) : null;
+  const curIdx = ticket
+    ? TICKET_STAGES.indexOf(ticket.st as (typeof TICKET_STAGES)[number])
+    : -1;
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Ticket Lifecycle">
-      <div className="modal-card">
-        <div className="flex justify-between items-center">
-          <h3 className="text-[15px] font-extrabold m-0">
-            {ticket.id} — {ticket.sub}
-          </h3>
-          <button
-            type="button"
-            aria-label="Close ticket details"
-            className="text-lg text-slate-400"
-            onClick={onClose}
+    <AnimatePresence>
+      {ticket && sla ? (
+        <motion.div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Ticket Lifecycle"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.18 }}
+          onClick={onClose}
+        >
+          <motion.div
+            className="modal-card"
+            initial={{ opacity: 0, y: 18, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 12, scale: 0.96 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+            onClick={(e) => e.stopPropagation()}
           >
-            ✕
-          </button>
-        </div>
+            <div className="flex justify-between items-center">
+              <h3 className="text-[15px] font-extrabold m-0">
+                {ticket.id} — {ticket.sub}
+              </h3>
+              <button
+                type="button"
+                aria-label="Close ticket details"
+                className="text-lg text-slate-400 hover:text-white transition-colors"
+                onClick={onClose}
+              >
+                ✕
+              </button>
+            </div>
 
         <div className="text-xs leading-relaxed flex flex-col gap-2">
           <div>
@@ -79,9 +97,14 @@ export function TicketDrawerModal({
           /^data:image\/(jpeg|png|webp);base64,/.test(ticket.photoData) ? (
             <div className="bg-white/5 border border-white/10 rounded-lg p-2.5">
               <b className="block mb-1.5 text-slate-200">Uploaded Evidence Photo:</b>
+              {/* SEO: Descriptive alt text, intrinsic dimensions, and lazy loading for modal evidence image */}
               <img
                 src={ticket.photoData}
-                alt={`Evidence for ${ticket.id}`}
+                alt={`Citizen uploaded civic hazard photo evidence for ticket ${ticket.id}: ${ticket.sub} in ${ticket.ward}`}
+                width={520}
+                height={224}
+                loading="lazy"
+                decoding="async"
                 className="w-full max-h-56 object-contain rounded-md bg-black/30"
               />
             </div>
@@ -131,7 +154,9 @@ export function TicketDrawerModal({
             )}
           </div>
         </div>
-      </div>
-    </div>
+          </motion.div>
+        </motion.div>
+      ) : null}
+    </AnimatePresence>
   );
 }

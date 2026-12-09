@@ -167,17 +167,19 @@ export function GeoMapCard({
   const fullMapHref = `https://www.openstreetmap.org/?mlat=${lat.toFixed(6)}&mlon=${lng.toFixed(6)}#map=17/${lat.toFixed(6)}/${lng.toFixed(6)}`;
 
   return (
-    <div className="map-card">
+    // SEO: Semantic section landmark and h2 heading preserving exact visual styles
+    <section className="map-card" aria-labelledby="live-geomap-heading">
       <div className="map-head">
-        <div className="map-head-left">
-          <span>📍</span>
+        <h2 id="live-geomap-heading" className="map-head-left m-0">
+          <span aria-hidden="true">📍</span>
           <span>Live GeoMap</span>
-        </div>
+        </h2>
         <div className="flex gap-1 flex-wrap">
           <button
             type="button"
             className="edit-btn"
             title="Center on Live GPS"
+            aria-label="Center map on live GPS"
             onClick={onRecenterGps}
           >
             🎯 GPS
@@ -185,6 +187,7 @@ export function GeoMapCard({
           <button
             type="button"
             className="edit-btn"
+            aria-label={isSat ? 'Switch to street map view' : 'Switch to satellite map view'}
             onClick={handleToggleSat}
           >
             {isSat ? '🗺️ Map' : '🛰️ Sat'}
@@ -192,26 +195,36 @@ export function GeoMapCard({
           <button
             type="button"
             className="edit-btn"
+            aria-label="Toggle civic hazard heatmap overlay"
             onClick={handleToggleHeat}
           >
             🔥 Heat
           </button>
+          {/* SEO: External link with descriptive aria-label and rel="noopener noreferrer" */}
           <a
             href={fullMapHref}
             target="_blank"
             rel="noopener noreferrer"
             className="edit-btn"
+            title="Open pinned location in OpenStreetMap"
+            aria-label="Open pinned civic hazard location on OpenStreetMap in a new tab"
           >
             ↗ Full
           </a>
         </div>
       </div>
       <div className="map-box">
-        <div ref={mapElRef} className="leaflet-container-box" data-testid="live-geomap" />
+        <div
+          ref={mapElRef}
+          className="leaflet-container-box"
+          data-testid="live-geomap"
+          role="region"
+          aria-label={`Interactive civic hazard map centered on ${ward}, ${city}`}
+        />
         <div className="map-tag">
           {ward} • {city}
         </div>
       </div>
-    </div>
+    </section>
   );
 }

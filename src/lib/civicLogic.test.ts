@@ -8,6 +8,7 @@ import {
   computeCategoryBreakdown,
   computeDashboardMetrics,
   computeEscalationLevel,
+  computeSmartTriage,
   detectHotspot,
   findNearbyDuplicate,
   generateUniqueTicketId,
@@ -146,3 +147,50 @@ test('metrics, breakdown, hotspot, CSV, and emergency detection work accurately'
   assert.match(csv, /^"ID","Category"/);
   assert.match(csv, /"CP-2026-1208-001"/);
 });
+
+test('computeSmartTriage computes category routing, urgency tiers, and keyword boosts deterministically', () => {
+  const moderateSanitation = computeSmartTriage({
+    category: 'Sanitation',
+    urgency: 'moderate',
+    notes: '',
+    ward: 'Sector 17',
+    city: 'Chandigarh',
+    hasPhoto: false,
+    depts: DEFAULT_DEPTS,
+  });
+  assert.equal(moderateSanitation.category, 'Sanitation');
+  assert.equal(moderateSanitation.tier, 'MODERATE');
+  assert.equal(moderateSanitation.department, DEFAULT_DEPTS.Sanitation.name);
+  assert.equal(moderateSanitation.confidence, 88);
+
+  const criticalElectrical = computeSmartTriage({
+    category: 'Electrical',
+    urgency: 'critical',
+    notes: 'Live wire sparking near school gate during rain',
+    ward: 'Model Town',
+    city: 'Ludhiana',
+    hasPhoto: true,
+    depts: DEFAULT_DEPTS,
+  });
+  assert.equal(criticalElectrical.tier, 'CRITICAL');
+  assert.ok(criticalElectrical.severity >= 95);
+  assert.equal(criticalElectrical.SLA, '2 – 4 Hours (Emergency)');
+  assert.equal(criticalElectrical.sub_category, 'Exposed Live LT Feeder Wire');
+  assert.equal(criticalElectrical.confidence, 98);
+  assert.equal(isEmergencyHazard(criticalElectrical), true);
+
+  const roadManhole = computeSmartTriage({
+    category: 'Road',
+    urgency: 'high',
+    notes: 'Open manhole cover missing on main road',
+    ward: 'Connaught Place',
+    city: 'New Delhi',
+    hasPhoto: true,
+    depts: DEFAULT_DEPTS,
+  });
+  assert.equal(roadManhole.sub_category, 'Uncovered Road Manhole');
+  assert.equal(roadManhole.tier, 'CRITICAL');
+  assert.match(roadManhole.score_factors, /Life-Safety Trigger/);
+  assert.match(roadManhole.score_factors, /High-Footfall Zone/);
+});
+

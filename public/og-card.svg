@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#06112b" />
+      <stop offset="55%" stop-color="#0a1c4a" />
+      <stop offset="100%" stop-color="#1c64e8" />
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#bg)" />
+  <rect x="64" y="64" width="1072" height="502" rx="28" fill="rgba(255,255,255,0.06)" stroke="rgba(255,255,255,0.16)" stroke-width="2" />
+  <path d="M120 240h90l34-92 48 156 36-80h92" fill="none" stroke="#ff9f1c" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" />
+  <text x="120" y="385" fill="#ffffff" font-family="Inter, system-ui, sans-serif" font-size="68" font-weight="900">
+    CivicPulse <tspan fill="#ff9f1c">AI</tspan>
+  </text>
+  <text x="120" y="445" fill="#cbd5e1" font-family="Inter, system-ui, sans-serif" font-size="30" font-weight="600">
+    Civic Hazard Reporting • Live GPS GeoMap • Municipal Escalation
+  </text>
+  <text x="120" y="505" fill="#94a3b8" font-family="Inter, system-ui, sans-serif" font-size="22" font-weight="500">
+    Report potholes, electrical hazards, waterlogging &amp; sanitation issues in EN / हिन्दी / ਪੰਜਾਬੀ
+  </text>
+</svg>

@@ -403,9 +403,14 @@ export function AdminPortal({
                     <div className="text-slate-400 font-semibold mb-1">
                       Uploaded Evidence Photo:
                     </div>
+                    {/* SEO: Descriptive alt, intrinsic dimensions, and lazy loading */}
                     <img
                       src={inspected.photoData}
-                      alt={`Uploaded evidence for ${inspected.id}`}
+                      alt={`Uploaded civic hazard evidence for ${inspected.id}: ${inspected.sub}`}
+                      width={480}
+                      height={240}
+                      loading="lazy"
+                      decoding="async"
                       className="max-h-60 rounded-lg border border-white/15 bg-black/30 object-contain"
                     />
                   </div>
@@ -432,8 +437,10 @@ export function AdminPortal({
             </div>
           </div>
           <div className="flex gap-1.5 mb-2">
+            {/* SEO: Accessible label for officer email input */}
             <input
               type="email"
+              aria-label="Municipal officer email address"
               placeholder="officer@municipal.gov.in"
               value={newOfficerEmail}
               onChange={(e) => setNewOfficerEmail(e.target.value)}

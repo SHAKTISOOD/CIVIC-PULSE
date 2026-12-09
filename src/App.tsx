@@ -18,7 +18,6 @@ import {
   extractExifGps,
   generatePdfWithQr,
   getOfflineQueue,
-  rasterizeDataUrlToJpeg,
   reverseGeocodeLocation,
   safeJsonParse,
   triggerFileDownload,
@@ -28,7 +27,6 @@ import {
   DEFAULT_DEPTS,
   DEFAULT_OFFICERS,
   I18N,
-  INITIAL_ANALYSIS,
   SAMPLE_DESCRIPTIONS,
   SAMPLE_IMAGES,
   TICKET_STAGES,
@@ -40,6 +38,7 @@ import {
   computeCategoryBreakdown,
   computeDashboardMetrics,
   computeEscalationLevel,
+  computeSmartTriage,
   detectHotspot,
   findNearbyDuplicate,
   generateUniqueTicketId,
@@ -57,8 +56,8 @@ import {
   type OfficerRecord,
   type SampleKey,
   type TrendRange,
-  type TriageAnalysis,
   type UiLang,
+  type UrgencyLevel,
   type UserRole,
 } from './lib/civicLogic';
 
@@ -72,6 +71,35 @@ const CATEGORY_ICONS: Record<HazardCategory, string> = {
 };
 
 const RESOURCE_ICONS = ['👷', '🚜', '📅'];
+
+// SEO: Unique, keyword-optimized titles (50-60 chars) and meta descriptions (150-160 chars) per SPA view
+const VIEW_SEO_META: Record<NavView, { title: string; description: string }> = {
+  dashboard: {
+    title: 'CivicPulse AI – Civic Hazard Reporting & Municipal Triage',
+    description:
+      'Report road potholes, live wires, waterlogging, and sanitation hazards with GPS GeoMap pinning, instant severity triage, and trilingual municipal dispatch.',
+  },
+  ledger: {
+    title: 'Live Civic Ledger – Municipal Complaints | CivicPulse AI',
+    description:
+      'Browse the real-time municipal escalation ledger of reported potholes, electrical faults, drainage floods, and sanitation tickets with SLA countdown timers.',
+  },
+  tracker: {
+    title: 'Track Civic Complaint Status & Impact | CivicPulse AI',
+    description:
+      'Track any municipal complaint by Incident ID, inspect SLA escalation stages, verify before-and-after civic repairs, and view your Civic Guardian impact score.',
+  },
+  analytics: {
+    title: 'Municipal Department Analytics & SLA | CivicPulse AI',
+    description:
+      'Monitor municipal department resolution metrics, geo-zone civic health scores, category breakdowns, and predictive infrastructure alerts on CivicPulse AI.',
+  },
+  about: {
+    title: 'About CivicPulse AI – Citizen Civic Reporting Field Guide',
+    description:
+      'Learn how CivicPulse AI combines automatic GPS GeoMap pinpointing, offline IndexedDB queuing, and trilingual PDF+QR municipal dossiers for safer cities.',
+  },
+};
 
 export default function App() {
   // Navigation & global UI preferences
@@ -91,32 +119,34 @@ export default function App() {
   const [locSource, setLocSource] = useState('Acquiring GPS…');
   const [geoPickerOpen, setGeoPickerOpen] = useState(false);
 
-  // Capture / Input state
+  // Capture / Report Composer state
   const [inputMode, setInputMode] = useState<InputMode>('photo');
+  const [selectedCategory, setSelectedCategory] = useState<HazardCategory>('Road');
+  const [urgency, setUrgency] = useState<UrgencyLevel>('critical');
   const [selectedSample, setSelectedSample] = useState<SampleKey>('pothole');
   const [isCustomUpload, setIsCustomUpload] = useState(false);
   const [imageDataUrl, setImageDataUrl] = useState<string>(SAMPLE_IMAGES.pothole);
   const [imgMetaBadge, setImgMetaBadge] = useState('Sample Ready');
   const [isDragging, setIsDragging] = useState(false);
   const [voiceLang, setVoiceLang] = useState('en-IN');
-  const [voiceText, setVoiceText] = useState('');
+  const [description, setDescription] = useState('');
   const [isRecording, setIsRecording] = useState(false);
-  const [manualNotes, setManualNotes] = useState('');
   const [blurPrivacy, setBlurPrivacy] = useState(true);
   const [anonymousMode, setAnonymousMode] = useState(false);
   const [consentChecked, setConsentChecked] = useState(true);
   const [spoofDistanceKm, setSpoofDistanceKm] = useState<number | null>(null);
 
-  // AI Triage state
-  const [analysis, setAnalysis] = useState<TriageAnalysis>(INITIAL_ANALYSIS);
-  const [analysisSource, setAnalysisSource] = useState<'sample' | 'live' | 'error'>('sample');
-  const [analysisError, setAnalysisError] = useState<string | null>(null);
-  const [analyzing, setAnalyzing] = useState(false);
-  const [analyzeStepLabel, setAnalyzeStepLabel] = useState('');
+  // Smart Triage & Dispatch state
+  const [submitting, setSubmitting] = useState(false);
   const [showWhyScore, setShowWhyScore] = useState(false);
   const [recentTimestamps, setRecentTimestamps] = useState<number[]>([]);
   const [grievanceDraft, setGrievanceDraft] = useState('');
-  const [lastDispatchWaUrl, setLastDispatchWaUrl] = useState<string | null>(null);
+  const [lastDispatchedTicket, setLastDispatchedTicket] = useState<{
+    id: string;
+    deptName: string;
+    waUrl: string;
+    syncedToCloud: boolean;
+  } | null>(null);
   const [dismissedDupId, setDismissedDupId] = useState<string | null>(null);
 
   // Tickets, points, departments, officers & audit logs
@@ -190,6 +220,40 @@ export default function App() {
     document.documentElement.dataset.largeText = String(largeText);
   }, [largeText]);
 
+  // SEO: Dynamically sync document title, meta description, OG/Twitter tags, canonical URL, and html lang for SPA views
+  useEffect(() => {
+    const meta = VIEW_SEO_META[activeView] || VIEW_SEO_META.dashboard;
+    document.title = meta.title;
+    document.documentElement.lang =
+      uiLang === 'hi' ? 'hi-IN' : uiLang === 'pa' ? 'pa-IN' : 'en-IN';
+
+    const setMetaTag = (attr: 'name' | 'property', key: string, content: string) => {
+      let el = document.querySelector<HTMLMetaElement>(`meta[${attr}="${key}"]`);
+      if (!el) {
+        el = document.createElement('meta');
+        el.setAttribute(attr, key);
+        document.head.appendChild(el);
+      }
+      el.setAttribute('content', content);
+    };
+
+    const canonicalUrl = `${window.location.origin}${window.location.pathname}`;
+    let canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    if (!canonical) {
+      canonical = document.createElement('link');
+      canonical.setAttribute('rel', 'canonical');
+      document.head.appendChild(canonical);
+    }
+    canonical.setAttribute('href', canonicalUrl);
+
+    setMetaTag('name', 'description', meta.description);
+    setMetaTag('property', 'og:title', meta.title);
+    setMetaTag('property', 'og:description', meta.description);
+    setMetaTag('property', 'og:url', canonicalUrl);
+    setMetaTag('name', 'twitter:title', meta.title);
+    setMetaTag('name', 'twitter:description', meta.description);
+  }, [activeView, uiLang]);
+
   useEffect(() => {
     localStorage.setItem('cp_tickets_v4', JSON.stringify(tickets));
   }, [tickets]);
@@ -209,6 +273,27 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('cp_admin_audit', JSON.stringify(auditLogs.slice(0, 100)));
   }, [auditLogs]);
+
+  // Instant deterministic Smart Triage derived live from composer inputs
+  const nextDraftTicketId = useMemo(
+    () => lastDispatchedTicket?.id ?? generateUniqueTicketId(tickets),
+    [tickets, lastDispatchedTicket?.id]
+  );
+
+  const analysis = useMemo(
+    () =>
+      computeSmartTriage({
+        category: selectedCategory,
+        urgency,
+        notes: description,
+        ward,
+        city,
+        hasPhoto: isCustomUpload,
+        depts,
+        id: nextDraftTicketId,
+      }),
+    [selectedCategory, urgency, description, ward, city, isCustomUpload, depts, nextDraftTicketId]
+  );
 
   // Keep grievance letter synced when inputs change
   useEffect(() => {
@@ -498,9 +583,21 @@ export default function App() {
     setSelectedSample(key);
     setIsCustomUpload(false);
     setImageDataUrl(SAMPLE_IMAGES[key]);
-    setImgMetaBadge('Sample Ready');
+    setImgMetaBadge('Preset Ready');
     setSpoofDistanceKm(null);
-    setAnalysisError(null);
+    setDismissedDupId(null);
+    setLastDispatchedTicket(null);
+    setDescription(SAMPLE_DESCRIPTIONS[key]);
+    if (key === 'pothole') {
+      setSelectedCategory('Road');
+      setUrgency('critical');
+    } else if (key === 'wires') {
+      setSelectedCategory('Electrical');
+      setUrgency('critical');
+    } else {
+      setSelectedCategory('Drainage');
+      setUrgency('high');
+    }
   };
 
   const handleResetImage = () => {
@@ -509,13 +606,14 @@ export default function App() {
     setImageDataUrl(SAMPLE_IMAGES.pothole);
     setImgMetaBadge('Sample Ready');
     setSpoofDistanceKm(null);
-    showToast('Preview reset to default sample.');
+    showToast('Uploaded photo removed.');
   };
 
   const handleStartVoice = () => {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) {
-      setVoiceText('Deep pothole near main intersection causing traffic hazard');
+      setDescription('Deep pothole near main intersection causing traffic hazard');
+      setLastDispatchedTicket(null);
       showToast('Speech API unsupported in this browser — sample note inserted');
       return;
     }
@@ -524,7 +622,8 @@ export default function App() {
     setIsRecording(true);
     rec.onresult = (e) => {
       const transcript = e.results[0]?.[0]?.transcript || '';
-      setVoiceText(transcript);
+      setDescription((prev) => (prev ? `${prev.trim()} ${transcript}` : transcript));
+      setLastDispatchedTicket(null);
       showToast('Voice transcript captured');
     };
     rec.onend = () => setIsRecording(false);
@@ -543,7 +642,18 @@ export default function App() {
     showToast('Reading grievance summary aloud...');
   };
 
-  const handleAnalyzeWithGemini = async () => {
+  const handleStartNewReport = () => {
+    setLastDispatchedTicket(null);
+    setDescription('');
+    setIsCustomUpload(false);
+    setImageDataUrl(SAMPLE_IMAGES[selectedSample]);
+    setImgMetaBadge('Sample Ready');
+    setSpoofDistanceKm(null);
+    setDismissedDupId(null);
+  };
+
+  const handleDispatchTicket = async () => {
+    if (submitting) return;
     if (!consentChecked) {
       showToast('Please check the reporting consent box first.', true);
       return;
@@ -556,165 +666,74 @@ export default function App() {
       return;
     }
 
-    const userNotes = (voiceText || manualNotes || '').trim();
+    const userNotes = description.trim();
     const noteCheck = validateCitizenNotes(userNotes);
     if (!noteCheck.ok) {
       showToast(noteCheck.error || 'Invalid text input.', true);
       return;
     }
 
-    setAnalyzing(true);
-    setAnalysisError(null);
-    const steps = [
-      'Scanning image...',
-      'Locking GeoMap...',
-      'Running Gemini Vision...',
-      'Routing department...',
-    ];
-    let stepIdx = 0;
-    setAnalyzeStepLabel(steps[0]);
-    const stepTimer = setInterval(() => {
-      stepIdx = (stepIdx + 1) % steps.length;
-      setAnalyzeStepLabel(steps[stepIdx]);
-    }, 550);
-
-    const t0 = performance.now();
+    setSubmitting(true);
     try {
-      const contextNotes =
-        userNotes ||
-        (!isCustomUpload ? SAMPLE_DESCRIPTIONS[selectedSample] : '');
+      const id = generateUniqueTicketId(tickets);
+      const storedPhoto = isCustomUpload
+        ? await compressDataUrlForStorage(imageDataUrl, 800, 0.72)
+        : '';
 
-      const promptText = `Triage this civic hazard report at ${ward}, ${city} (GPS: ${lat.toFixed(5)}, ${lng.toFixed(5)}).${
-        contextNotes ? ` Citizen observation: "${contextNotes}".` : ''
-      } Inspect any attached visual evidence and return a structured municipal triage assessment.`;
+      const dept = depts[analysis.category] || depts.Road;
+      const finalLetter = grievanceDraft.includes(id)
+        ? grievanceDraft
+        : grievanceDraft.replace(analysis.id, id);
 
-      const parts: Array<
-        { text: string } | { inline_data: { mime_type: string; data: string } }
-      > = [{ text: promptText }];
-
-      if (isCustomUpload) {
-        const jpegUrl = await rasterizeDataUrlToJpeg(imageDataUrl);
-        if (jpegUrl && jpegUrl.includes(',')) {
-          const [meta, b64] = jpegUrl.split(',');
-          const mimeMatch = meta.match(/:(.*?);/);
-          if (mimeMatch?.[1] && b64) {
-            parts.push({ inline_data: { mime_type: mimeMatch[1], data: b64 } });
-          }
-        }
-      }
-
-      const res = await fetch('/api/gemini', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          parts,
-          notes: contextNotes,
-          city,
-          ward,
-          lat,
-          lng,
-        }),
-      });
-
-      const payload = (await res.json().catch(() => ({}))) as {
-        ok?: boolean;
-        result?: Omit<TriageAnalysis, 'id' | 'tt'>;
-        error?: string;
+      const newTicket: CivicTicket = {
+        id,
+        city,
+        cat: analysis.category,
+        sub: analysis.sub_category,
+        ward,
+        sev: analysis.severity,
+        conf: analysis.confidence,
+        dept: dept.name,
+        st: 'Reported',
+        upvotes: 1,
+        affected: analysis.affected_people_estimate,
+        cost: analysis.estimated_cost_inr,
+        slaHours: analysis.severity >= 90 ? 4 : analysis.severity >= 80 ? 24 : 48,
+        createdAt: now,
+        lat,
+        lng,
+        officer: 'Er. R.K. Sharma (JE)',
+        rating: 0,
+        notes: userNotes,
+        grievanceLetter: finalLetter,
+        photoData: storedPhoto,
       };
 
-      const elapsed = ((performance.now() - t0) / 1000).toFixed(1);
-
-      if (!res.ok || !payload.ok || !payload.result) {
-        throw new Error(
-          payload.error ||
-            `Gemini API error (HTTP ${res.status}). Check GEMINI_API_KEY in Settings > Secrets.`
-        );
-      }
-
-      if (payload.result.is_valid_civic_issue === false) {
-        const reason =
-          payload.result.rejection_reason ||
-          'Please upload a clear photo of a public road, wire, drain, or waste issue.';
-        setAnalysisError(`Not a civic hazard: ${reason}`);
-        showToast(`Not a civic hazard: ${reason}`, true);
-        return;
-      }
-
-      const nextId = generateUniqueTicketId(tickets);
       setRecentTimestamps([...recent, now]);
-      setAnalysisSource('live');
-      setDismissedDupId(null);
-      setAnalysis({
-        ...payload.result,
-        id: nextId,
-        tt: elapsed,
-      });
-      showToast(`Live Gemini Vision Triage Complete (${elapsed}s)`);
-    } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : 'Unable to reach Gemini triage endpoint.';
-      setAnalysisSource('error');
-      setAnalysisError(msg);
-      showToast(msg, true);
-    } finally {
-      clearInterval(stepTimer);
-      setAnalyzing(false);
-    }
-  };
+      setTickets((prev) => [newTicket, ...prev]);
+      setPoints((p) => p + 25);
 
-  const handleDispatchTicket = async () => {
-    const id = generateUniqueTicketId(tickets, analysis.id);
-    const updatedAnalysis = { ...analysis, id };
-    setAnalysis(updatedAnalysis);
+      const waText = encodeURIComponent(
+        `${finalLetter}\nGeoMap: https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=17/${lat}/${lng}`
+      );
+      const waUrl = `https://wa.me/${dept.phone}?text=${waText}`;
 
-    const storedPhoto = isCustomUpload
-      ? await compressDataUrlForStorage(imageDataUrl, 800, 0.72)
-      : '';
-
-    const dept = depts[analysis.category] || depts.Road;
-    const newTicket: CivicTicket = {
-      id,
-      city,
-      cat: analysis.category,
-      sub: analysis.sub_category,
-      ward,
-      sev: analysis.severity,
-      conf: analysis.confidence,
-      dept: dept.name,
-      st: 'Reported',
-      upvotes: 1,
-      affected: analysis.affected_people_estimate,
-      cost: analysis.estimated_cost_inr,
-      slaHours: analysis.severity >= 90 ? 4 : analysis.severity >= 80 ? 24 : 48,
-      createdAt: Date.now(),
-      lat,
-      lng,
-      officer: 'Er. R.K. Sharma (JE)',
-      rating: 0,
-      notes: (voiceText || manualNotes || '').trim(),
-      grievanceLetter: grievanceDraft,
-      photoData: storedPhoto,
-    };
-
-    setTickets((prev) => [newTicket, ...prev]);
-    setPoints((p) => p + 25);
-
-    const waText = encodeURIComponent(
-      `${grievanceDraft}\nGeoMap: https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=17/${lat}/${lng}`
-    );
-    setLastDispatchWaUrl(`https://wa.me/${dept.phone}?text=${waText}`);
-
-    if (!navigator.onLine) {
-      await enqueueOfflineTicket(newTicket);
-      await refreshQueueCount();
-      showToast(`Offline: Saved ${id} to IndexedDB queue (+25 XP)`);
-    } else {
-      const saved = await syncTicketToBackend(newTicket);
-      if (saved.ok) {
-        showToast(`Dispatched ${id} to ${dept.name} & synced to backend (+25 XP)`);
+      if (!navigator.onLine) {
+        await enqueueOfflineTicket(newTicket);
+        await refreshQueueCount();
+        setLastDispatchedTicket({ id, deptName: dept.name, waUrl, syncedToCloud: false });
+        showToast(`Offline: Saved ${id} to IndexedDB queue (+25 XP)`);
       } else {
-        showToast(`${id} saved locally & queued for backend sync (+25 XP)`, true);
+        const saved = await syncTicketToBackend(newTicket);
+        setLastDispatchedTicket({ id, deptName: dept.name, waUrl, syncedToCloud: saved.ok });
+        if (saved.ok) {
+          showToast(`Dispatched ${id} to ${dept.name} & synced to database (+25 XP)`);
+        } else {
+          showToast(`${id} saved locally & queued for database sync (+25 XP)`, true);
+        }
       }
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -763,14 +782,9 @@ export default function App() {
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
         storage?: string;
-        geminiConfigured?: boolean;
       };
       if (!res.ok || !data.ok) throw new Error('Health check failed');
-      showToast(
-        `Backend Online (${data.storage || 'Registry'}) • Gemini API: ${
-          data.geminiConfigured ? 'Configured' : 'Key needed in Secrets'
-        }`
-      );
+      showToast(`Civic Registry Online (${data.storage || 'Database Synced'})`);
       await loadTicketsFromBackend();
     } catch {
       showToast('Backend unreachable (running in offline/local mode)', true);
@@ -1011,9 +1025,16 @@ export default function App() {
   return (
     <>
       {/* SIDEBAR */}
-      <aside className="cp-sidebar" aria-label="Primary Navigation">
+      <aside className="cp-sidebar" aria-label="CivicPulse Sidebar">
         <div className="brand-box">
-          <svg className="brand-svg" viewBox="0 0 210 92" fill="none">
+          {/* SEO: Accessible role and label on brand SVG */}
+          <svg
+            className="brand-svg"
+            viewBox="0 0 210 92"
+            fill="none"
+            role="img"
+            aria-label="CivicPulse AI city skyline and pulse logo"
+          >
             <rect x="68" y="24" width="12" height="28" rx="1.5" fill="#f8fafc" />
             <rect x="83" y="14" width="15" height="38" rx="1.5" fill="#FF9F1C" />
             <polygon points="90.5,6 86,14 95,14" fill="#FF9F1C" />
@@ -1043,71 +1064,84 @@ export default function App() {
           <div className="brand-sub">Report • Analyze • Resolve</div>
         </div>
 
-        <button
-          type="button"
-          className={`nav ${activeView === 'dashboard' ? 'on' : ''}`}
-          onClick={() => setActiveView('dashboard')}
-        >
-          <svg viewBox="0 0 24 24" fill="currentColor">
-            <path d="M12 3L2 12h3v8h6v-6h2v6h6v-8h3L12 3z" />
-          </svg>
-          <span>Dashboard</span>
-        </button>
+        {/* SEO: Semantic primary navigation landmark with aria-current */}
+        <nav aria-label="Primary Navigation" className="flex flex-col gap-[5px]">
+          <button
+            type="button"
+            className={`nav ${activeView === 'dashboard' ? 'on' : ''}`}
+            aria-current={activeView === 'dashboard' ? 'page' : undefined}
+            onClick={() => setActiveView('dashboard')}
+          >
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M12 3L2 12h3v8h6v-6h2v6h6v-8h3L12 3z" />
+            </svg>
+            <span>Dashboard</span>
+          </button>
 
-        <button
-          type="button"
-          className={`nav ${activeView === 'ledger' ? 'on' : ''}`}
-          onClick={() => setActiveView('ledger')}
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <rect x="3" y="4" width="18" height="6" rx="1.5" />
-            <rect x="3" y="14" width="18" height="6" rx="1.5" />
-            <circle cx="7" cy="7" r="1" fill="currentColor" />
-            <circle cx="7" cy="17" r="1" fill="currentColor" />
-          </svg>
-          <span>Live Civic Ledger</span>
-        </button>
+          <button
+            type="button"
+            className={`nav ${activeView === 'ledger' ? 'on' : ''}`}
+            aria-current={activeView === 'ledger' ? 'page' : undefined}
+            onClick={() => setActiveView('ledger')}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="6" rx="1.5" />
+              <rect x="3" y="14" width="18" height="6" rx="1.5" />
+              <circle cx="7" cy="7" r="1" fill="currentColor" />
+              <circle cx="7" cy="17" r="1" fill="currentColor" />
+            </svg>
+            <span>Live Civic Ledger</span>
+          </button>
 
-        <button
-          type="button"
-          className={`nav ${activeView === 'tracker' ? 'on' : ''}`}
-          onClick={() => setActiveView('tracker')}
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <circle cx="11" cy="11" r="7" />
-            <path d="M21 21l-4.35-4.35" />
-          </svg>
-          <span>Track &amp; Impact</span>
-        </button>
+          <button
+            type="button"
+            className={`nav ${activeView === 'tracker' ? 'on' : ''}`}
+            aria-current={activeView === 'tracker' ? 'page' : undefined}
+            onClick={() => setActiveView('tracker')}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <circle cx="11" cy="11" r="7" />
+              <path d="M21 21l-4.35-4.35" />
+            </svg>
+            <span>Track &amp; Impact</span>
+          </button>
 
-        <button
-          type="button"
-          className={`nav ${activeView === 'analytics' ? 'on' : ''}`}
-          onClick={() => setActiveView('analytics')}
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-            <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
-          </svg>
-          <span>Analytics</span>
-        </button>
+          <button
+            type="button"
+            className={`nav ${activeView === 'analytics' ? 'on' : ''}`}
+            aria-current={activeView === 'analytics' ? 'page' : undefined}
+            onClick={() => setActiveView('analytics')}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+              <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
+            </svg>
+            <span>Analytics</span>
+          </button>
 
-        <button
-          type="button"
-          className={`nav ${activeView === 'about' ? 'on' : ''}`}
-          onClick={() => setActiveView('about')}
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-            <circle cx="12" cy="12" r="9" />
-            <path d="M12 16v-4M12 8h.01" />
-          </svg>
-          <span>About &amp; Guide</span>
-        </button>
+          <button
+            type="button"
+            className={`nav ${activeView === 'about' ? 'on' : ''}`}
+            aria-current={activeView === 'about' ? 'page' : undefined}
+            onClick={() => setActiveView('about')}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 16v-4M12 8h.01" />
+            </svg>
+            <span>About &amp; Guide</span>
+          </button>
+        </nav>
 
         <div className="sidebar-promo">
+          {/* SEO: Descriptive alt, explicit width/height, lazy loading, and async decoding */}
           <img
             className="sidebar-promo-img"
             src="https://images.unsplash.com/photo-1587474260584-136574528ed5?auto=format&fit=crop&w=600&q=85"
-            alt=""
+            alt="Smart city urban skyline representing CivicPulse AI municipal infrastructure"
+            width={220}
+            height={228}
+            loading="lazy"
+            decoding="async"
             onError={(e) => {
               e.currentTarget.style.display = 'none';
             }}
@@ -1166,16 +1200,16 @@ export default function App() {
               </span>
             </div>
             <div className="emerg-calls">
-              <a className="emerg-btn" href="tel:112">
+              <a className="emerg-btn" href="tel:112" aria-label="Call 112 National Emergency">
                 📞 112 National Emergency
               </a>
-              <a className="emerg-btn" href="tel:101">
+              <a className="emerg-btn" href="tel:101" aria-label="Call 101 Fire Emergency">
                 🚒 101 Fire
               </a>
-              <a className="emerg-btn" href="tel:108">
+              <a className="emerg-btn" href="tel:108" aria-label="Call 108 Ambulance">
                 🚑 108 Ambulance
               </a>
-              <a className="emerg-btn" href="tel:1912">
+              <a className="emerg-btn" href="tel:1912" aria-label="Call 1912 Power Helpline">
                 ⚡ 1912 Power Helpline
               </a>
             </div>
@@ -1184,7 +1218,7 @@ export default function App() {
 
         {/* HEADER */}
         <header className="sky-banner">
-          <svg className="skyline-svg" viewBox="0 0 1200 130" preserveAspectRatio="none">
+          <svg className="skyline-svg" viewBox="0 0 1200 130" preserveAspectRatio="none" aria-hidden="true">
             <g fill="#5b8fd9" opacity=".45">
               <rect x="460" y="38" width="26" height="75" />
               <rect x="492" y="24" width="32" height="89" />
@@ -1397,18 +1431,19 @@ export default function App() {
               </section>
 
               {/* 3-COLUMN WORKSPACE */}
-              <section className="workspace-grid">
+              <section className="workspace-grid" aria-label="Civic Hazard Reporting and Triage Workspace">
                 {/* LEFT: REPORT A CIVIC HAZARD */}
-                <div className="report-card">
+                {/* SEO: Semantic section landmark for the civic hazard report form */}
+                <section className="report-card" aria-labelledby="report-hazard-heading">
                   <div className="card-head">
-                    <div className="head-badge">📷</div>
+                    <div className="head-badge" aria-hidden="true">📷</div>
                     <div>
-                      <h2>{dict.reportTitle}</h2>
+                      <h2 id="report-hazard-heading">{dict.reportTitle}</h2>
                       <p>Upload photo, speak, or describe issue</p>
                     </div>
                   </div>
 
-                  <div className="mode-tabs" role="tablist">
+                  <div className="mode-tabs" role="tablist" aria-label="Hazard input mode">
                     <button
                       type="button"
                       className={`mode-tab ${inputMode === 'photo' ? 'active' : ''}`}
@@ -1438,10 +1473,12 @@ export default function App() {
                     </button>
                   </div>
 
+                  {/* SEO: Accessible labels on hidden file inputs */}
                   <input
                     ref={fileInputRef}
                     type="file"
                     accept="image/*"
+                    aria-label="Upload civic hazard photo from device"
                     hidden
                     onChange={(e) => void handleFileSelected(e.target.files?.[0])}
                   />
@@ -1450,12 +1487,16 @@ export default function App() {
                     type="file"
                     accept="image/*"
                     capture="environment"
+                    aria-label="Capture civic hazard photo using live camera"
                     hidden
                     onChange={(e) => void handleFileSelected(e.target.files?.[0])}
                   />
 
                   {inputMode === 'photo' && (
                     <div
+                      role="button"
+                      tabIndex={0}
+                      aria-label="Upload civic hazard photo by clicking or dropping an image"
                       className={`dropzone ${isDragging ? 'drag' : ''}`}
                       onDragOver={(e) => {
                         e.preventDefault();
@@ -1464,6 +1505,12 @@ export default function App() {
                       onDragLeave={() => setIsDragging(false)}
                       onDrop={handleDrop}
                       onClick={() => fileInputRef.current?.click()}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          fileInputRef.current?.click();
+                        }
+                      }}
                     >
                       <div className="dropzone-main">
                         Drag &amp; drop an image or click to upload
@@ -1531,8 +1578,8 @@ export default function App() {
                         rows={2}
                         aria-label="Voice transcript"
                         placeholder="Spoken transcript (auto-translated for triage)..."
-                        value={voiceText}
-                        onChange={(e) => setVoiceText(e.target.value)}
+                        value={description}
+                        onChange={(e) => setDescription(e.target.value)}
                       />
                       <div className="cam-row mt-1.5">
                         <button
@@ -1560,8 +1607,8 @@ export default function App() {
                         rows={3}
                         aria-label="Hazard description"
                         placeholder="Describe hazard, landmark, and urgency..."
-                        value={manualNotes}
-                        onChange={(e) => setManualNotes(e.target.value)}
+                        value={description}
+                        onChange={(e) => setDescription(e.target.value)}
                       />
                       <div className="cam-row mt-1.5">
                         <button
@@ -1583,8 +1630,15 @@ export default function App() {
                   )}
 
                   <div className="preview-strip">
-                    <img src={imageDataUrl} alt="Hazard preview" />
-                    <div className="scan-line" />
+                    {/* SEO: Descriptive alt text and intrinsic dimensions for above-the-fold preview image */}
+                    <img
+                      src={imageDataUrl}
+                      alt={`Selected civic hazard preview: ${analysis.sub_category}`}
+                      width={284}
+                      height={66}
+                      decoding="async"
+                    />
+                    <div className="scan-line" aria-hidden="true" />
                     <span className="preview-badge">{imgMetaBadge}</span>
                     <button
                       type="button"
@@ -1615,7 +1669,15 @@ export default function App() {
                           }`}
                           onClick={() => handleSampleClick(key)}
                         >
-                          <img src={SAMPLE_IMAGES[key]} alt={label} />
+                          {/* SEO: Descriptive alt text, dimensions, and lazy loading on preset thumbnails */}
+                          <img
+                            src={SAMPLE_IMAGES[key]}
+                            alt={`${label} civic hazard sample`}
+                            width={90}
+                            height={44}
+                            loading="lazy"
+                            decoding="async"
+                          />
                           <span>{label}</span>
                         </button>
                       ))}
@@ -1677,40 +1739,17 @@ export default function App() {
                       </button>
                     </div>
                   </div>
+                </section>
 
-                  <button
-                    type="button"
-                    className="analyze-btn"
-                    disabled={analyzing}
-                    onClick={() => void handleAnalyzeWithGemini()}
-                  >
-                    <span>
-                      {analyzing ? `⏳ ${analyzeStepLabel}` : '🔆 Analyze with AI →'}
-                    </span>
-                  </button>
-                </div>
-
-                {/* CENTER: REAL GEMINI AI TRIAGE & EXPLAINABILITY */}
-                <div className="center-col">
-                  <div className="analysis-shell">
+                {/* CENTER: INSTANT SMART TRIAGE & EXPLAINABILITY */}
+                <section className="center-col" aria-label="Civic Hazard Triage Assessment">
+                  <article className="analysis-shell">
                     <div className="analysis-banner">
                       <div className="banner-left">
-                        <span className="check-circle">✓</span>
+                        <span className="check-circle" aria-hidden="true">✓</span>
                         <span>
-                          {analysisSource === 'live'
-                            ? `Gemini Analysis Complete • ${analysis.tt}s`
-                            : `Sample Preview Ready • ${analysis.tt}s`}
+                          Smart Triage Complete • {analysis.tt}s
                         </span>
-                        {analysisSource === 'live' || analysisSource === 'error' ? (
-                          <span
-                            className={`mode-chip ${
-                              analysisSource === 'error' ? 'err' : ''
-                            }`}
-                            data-testid="engine-mode-chip"
-                          >
-                            {analysisSource === 'live' ? 'LIVE GEMINI AI' : 'API ERROR'}
-                          </span>
-                        ) : null}
                       </div>
                       <div className="flex gap-1.5 items-center">
                         <button
@@ -1734,14 +1773,6 @@ export default function App() {
                         </button>
                       </div>
                     </div>
-
-                    {analysisError && (
-                      <div className="alert-strip alert-spoof" role="alert">
-                        <span>
-                          ⚠️ <b>Gemini API Error:</b> {analysisError}
-                        </span>
-                      </div>
-                    )}
 
                     {nearbyDuplicate && (
                       <div className="alert-strip alert-dup">
@@ -1875,7 +1906,8 @@ export default function App() {
                     <div className="analysis-bottom">
                       <div className="sub-dark-card">
                         <div>
-                          <div className="sub-title">
+                          {/* SEO: Semantic h3 heading preserving exact .sub-title styles */}
+                          <h3 className="sub-title m-0">
                             <span>⚠️ AI Root-Cause &amp; Safety</span>
                             <button
                               type="button"
@@ -1884,17 +1916,21 @@ export default function App() {
                             >
                               Why this score?
                             </button>
-                          </div>
+                          </h3>
                           <div className="assess-body">
                             <ul className="assess-list">
                               {analysis.safety_risks.map((risk, idx) => (
                                 <li key={idx}>{risk}</li>
                               ))}
                             </ul>
+                            {/* SEO: Descriptive alt text and explicit width/height for triage thumbnail */}
                             <img
                               className="assess-thumb"
                               src={imageDataUrl}
-                              alt="Analyzed hazard"
+                              alt={`Triaged civic hazard evidence: ${analysis.sub_category} in ${ward}`}
+                              width={70}
+                              height={54}
+                              decoding="async"
                             />
                           </div>
                           {showWhyScore && (
@@ -1910,7 +1946,8 @@ export default function App() {
 
                       <div className="sub-dark-card">
                         <div>
-                          <div className="sub-title">🛠️ Resources &amp; Linked Hazards</div>
+                          {/* SEO: Semantic h3 heading preserving exact .sub-title styles */}
+                          <h3 className="sub-title m-0">🛠️ Resources &amp; Linked Hazards</h3>
                           <div className="res-list">
                             {analysis.resources.map((res, idx) => (
                               <div className="res-item" key={idx}>
@@ -1927,8 +1964,8 @@ export default function App() {
                         )}
                       </div>
                     </div>
-                  </div>
-                </div>
+                  </article>
+                </section>
 
                 {/* RIGHT: LEAFLET MAP + TRILINGUAL GRIEVANCE LETTER */}
                 <div className="right-col">
@@ -1946,12 +1983,13 @@ export default function App() {
                     onRecenterGps={() => autoDetectGeoLocation(false)}
                   />
 
-                  <div className="letter-card">
+                  {/* SEO: Semantic section landmark and h2 heading for grievance letter */}
+                  <section className="letter-card" aria-labelledby="grievance-letter-heading">
                     <div className="letter-top">
-                      <div className="letter-title">
-                        <span>📄</span>
+                      <h2 id="grievance-letter-heading" className="letter-title m-0">
+                        <span aria-hidden="true">📄</span>
                         <span>Grievance Letter</span>
-                      </div>
+                      </h2>
                       <div className="lang-switch">
                         {(
                           [
@@ -1983,9 +2021,13 @@ export default function App() {
                       {isCustomUpload ? (
                         <>
                           <div className="flex items-center gap-2 min-w-0">
+                            {/* SEO: Descriptive alt and explicit dimensions */}
                             <img
                               src={imageDataUrl}
-                              alt="Attached complaint evidence"
+                              alt={`Attached civic complaint photo for ${analysis.sub_category}`}
+                              width={32}
+                              height={32}
+                              decoding="async"
                               className="w-8 h-8 rounded object-cover border border-slate-300 dark:border-white/20 shrink-0"
                             />
                             <span className="font-semibold text-emerald-700 dark:text-emerald-300 truncate">
@@ -2025,13 +2067,14 @@ export default function App() {
                       )}
                     </div>
 
-                    {lastDispatchWaUrl && (
+                    {lastDispatchedTicket?.waUrl && (
                       <div className="wa-link-bar">
-                        <span>Escalation ticket logged.</span>
+                        <span>Escalation ticket {lastDispatchedTicket.id} logged.</span>
+                        {/* SEO: External WhatsApp dispatch link with rel="noopener noreferrer nofollow" */}
                         <a
-                          href={lastDispatchWaUrl}
+                          href={lastDispatchedTicket.waUrl}
                           target="_blank"
-                          rel="noopener noreferrer"
+                          rel="noopener noreferrer nofollow"
                           className="font-bold underline"
                         >
                           Open WhatsApp Dispatch ↗
@@ -2078,23 +2121,25 @@ export default function App() {
                       <button
                         type="button"
                         className="act-btn dispatch-btn"
+                        disabled={submitting}
                         onClick={() => void handleDispatchTicket()}
                       >
-                        ➤ Dispatch
+                        {submitting ? '⏳ Sending…' : '➤ Dispatch'}
                       </button>
                     </div>
-                  </div>
+                  </section>
                 </div>
               </section>
 
               {/* BOTTOM 3-COLUMN: LEDGER + ANALYTICS + GEO-ZONE HEALTH */}
-              <section className="bottom-grid">
-                <div className="dark-panel">
+              <section className="bottom-grid" aria-label="Civic Ledger, City Analytics, and Geo-Zone Health">
+                {/* SEO: Semantic section landmark and h2 heading */}
+                <section className="dark-panel" aria-labelledby="live-ledger-heading">
                   <div className="panel-head">
-                    <div className="panel-title">
-                      <span className="text-[#FF9F1C] animate-pulse">((●))</span>
+                    <h2 id="live-ledger-heading" className="panel-title m-0">
+                      <span className="text-[#FF9F1C] animate-pulse" aria-hidden="true">((●))</span>
                       <span>Live Civic Ledger</span>
-                    </div>
+                    </h2>
                     <button
                       type="button"
                       className="view-all"
@@ -2143,14 +2188,15 @@ export default function App() {
                       ))}
                     </tbody>
                   </table>
-                </div>
+                </section>
 
-                <div className="dark-panel">
+                {/* SEO: Semantic section landmark and h2 heading for City Analytics */}
+                <section className="dark-panel" aria-labelledby="city-analytics-heading">
                   <div className="panel-head">
-                    <div className="panel-title">
-                      <span>📊</span>
+                    <h2 id="city-analytics-heading" className="panel-title m-0">
+                      <span aria-hidden="true">📊</span>
                       <span>City Analytics &amp; Predictive Alert</span>
-                    </div>
+                    </h2>
                     <div className="range-tabs">
                       {(['7D', '30D', '90D'] as TrendRange[]).map((range) => (
                         <button
@@ -2166,7 +2212,7 @@ export default function App() {
                   </div>
                   <div className="analytics-body">
                     <div>
-                      <svg viewBox="0 0 210 88" width="100%" height="84">
+                      <svg viewBox="0 0 210 88" width="100%" height="84" aria-hidden="true">
                         <path
                           d={TREND_PATHS[trendRange].area}
                           fill="rgba(255,159,28,.28)"
@@ -2190,6 +2236,7 @@ export default function App() {
                         height="74"
                         viewBox="0 0 80 80"
                         className="shrink-0"
+                        aria-hidden="true"
                       >
                         {categoryBreakdown.segments.map((seg) => (
                           <circle
@@ -2222,14 +2269,15 @@ export default function App() {
                       </div>
                     </div>
                   </div>
-                </div>
+                </section>
 
-                <div className="dark-panel">
+                {/* SEO: Semantic section landmark and h2 heading for Geo-Zone Civic Health */}
+                <section className="dark-panel" aria-labelledby="geozone-health-heading">
                   <div className="panel-head">
-                    <div className="panel-title">
-                      <span>🏆</span>
+                    <h2 id="geozone-health-heading" className="panel-title m-0">
+                      <span aria-hidden="true">🏆</span>
                       <span>Geo-Zone Civic Health</span>
-                    </div>
+                    </h2>
                   </div>
                   <div className="ward-body">
                     <svg
@@ -2282,19 +2330,20 @@ export default function App() {
                       ))}
                     </div>
                   </div>
-                </div>
+                </section>
               </section>
             </div>
           )}
 
           {/* VIEW 2: FULL LEDGER */}
           {activeView === 'ledger' && (
-            <div className="page-section">
+            <section className="page-section" aria-labelledby="full-ledger-heading">
               <div className="dark-panel">
                 <div className="panel-head">
-                  <div className="panel-title">
+                  {/* SEO: Semantic h2 heading for Ledger view */}
+                  <h2 id="full-ledger-heading" className="panel-title m-0">
                     <span>📋 Complete Municipal Escalation Ledger</span>
-                  </div>
+                  </h2>
                   <div className="flex gap-2 flex-wrap">
                     <input
                       type="search"
@@ -2422,17 +2471,18 @@ export default function App() {
                   </table>
                 </div>
               </div>
-            </div>
+            </section>
           )}
 
           {/* VIEW 3: PUBLIC COMPLAINT TRACKER & COMMUNITY IMPACT */}
           {activeView === 'tracker' && (
-            <div className="page-section">
+            <section className="page-section" aria-labelledby="tracker-view-heading">
               <div className="dark-panel">
                 <div className="panel-head">
-                  <div className="panel-title">
+                  {/* SEO: Semantic h2 heading for Tracker view */}
+                  <h2 id="tracker-view-heading" className="panel-title m-0">
                     <span>🔍 Public Complaint Tracker &amp; Citizen Gamification</span>
-                  </div>
+                  </h2>
                   <button
                     type="button"
                     className="act-btn dispatch-btn px-3"
@@ -2444,7 +2494,8 @@ export default function App() {
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                   <div className="sub-dark-card">
-                    <div className="sub-title">Track Any Complaint by Incident ID</div>
+                    {/* SEO: Semantic h3 heading */}
+                    <h3 className="sub-title m-0">Track Any Complaint by Incident ID</h3>
                     <div className="flex gap-2 mb-2.5">
                       <input
                         type="text"
@@ -2477,7 +2528,8 @@ export default function App() {
                   </div>
 
                   <div className="sub-dark-card">
-                    <div className="sub-title">🏅 Your Civic Guardian Profile &amp; Badges</div>
+                    {/* SEO: Semantic h3 heading */}
+                    <h3 className="sub-title m-0">🏅 Your Civic Guardian Profile &amp; Badges</h3>
                     <div className="text-[13px] mb-2">
                       Points: <b className="text-[#FF9F1C]">{points} XP</b> • Zone:{' '}
                       <b>{ward}</b>
@@ -2497,16 +2549,29 @@ export default function App() {
                 </div>
 
                 <div className="sub-dark-card mt-3">
-                  <div className="sub-title">
+                  {/* SEO: Semantic h3 heading */}
+                  <h3 className="sub-title m-0">
                     ✨ Resolved Community Impact Feed (Drag Slider for Before / After Proof)
-                  </div>
+                  </h3>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <div>
                       <div className="ba-wrap">
-                        <img src={SAMPLE_IMAGES.wires} alt="Before repair" />
+                        {/* SEO: Descriptive alt text, intrinsic dimensions, and lazy loading on below-the-fold proof images */}
+                        <img
+                          src={SAMPLE_IMAGES.wires}
+                          alt="Exposed live overhead electrical wire hazard before municipal repair"
+                          width={400}
+                          height={150}
+                          loading="lazy"
+                          decoding="async"
+                        />
                         <img
                           src={SAMPLE_IMAGES.fixed}
-                          alt="After repair"
+                          alt="Insulated and verified overhead electrical wire after municipal repair"
+                          width={400}
+                          height={150}
+                          loading="lazy"
+                          decoding="async"
                           style={{ clipPath: `inset(0 0 0 ${baSlider}%)` }}
                         />
                         <input
@@ -2540,17 +2605,18 @@ export default function App() {
                   </div>
                 </div>
               </div>
-            </div>
+            </section>
           )}
 
           {/* VIEW 4: ANALYTICS LEADERBOARD */}
           {activeView === 'analytics' && (
-            <div className="page-section">
+            <section className="page-section" aria-labelledby="analytics-view-heading">
               <div className="dark-panel">
                 <div className="panel-head">
-                  <div className="panel-title">
+                  {/* SEO: Semantic h2 heading for Analytics view */}
+                  <h2 id="analytics-view-heading" className="panel-title m-0">
                     <span>📈 Department Performance Leaderboard &amp; Geo Telemetry</span>
-                  </div>
+                  </h2>
                   <button
                     type="button"
                     className="act-btn dispatch-btn px-3"
@@ -2566,30 +2632,32 @@ export default function App() {
                       (t) => t.st === 'Resolved' || t.st === 'Citizen-Confirmed'
                     ).length;
                     return (
-                      <div className="sub-dark-card" key={d.name}>
-                        <div className="sub-title">{d.name}</div>
+                      <article className="sub-dark-card" key={d.name}>
+                        {/* SEO: Semantic h3 heading for department card */}
+                        <h3 className="sub-title m-0">{d.name}</h3>
                         <p className="text-xs text-slate-300 m-0">
                           Assigned: <b>{dTickets.length}</b> • Resolved:{' '}
                           <b className="text-emerald-400">{dRes}</b>
                           <br />
                           Helpline: <b>{d.helpline}</b>
                         </p>
-                      </div>
+                      </article>
                     );
                   })}
                 </div>
               </div>
-            </div>
+            </section>
           )}
 
           {/* VIEW 5: ABOUT & GUIDE */}
           {activeView === 'about' && (
-            <div className="page-section">
-              <div className="dark-panel max-w-[760px]">
+            <section className="page-section" aria-labelledby="about-view-heading">
+              <article className="dark-panel max-w-[760px]">
                 <div className="panel-head">
-                  <div className="panel-title">
+                  {/* SEO: Semantic h2 heading for About & Guide view */}
+                  <h2 id="about-view-heading" className="panel-title m-0">
                     <span>📘 System Overview &amp; Field Guide</span>
-                  </div>
+                  </h2>
                   <button
                     type="button"
                     className="act-btn dispatch-btn px-3"
@@ -2617,14 +2685,14 @@ export default function App() {
                     municipal escalation dossiers in English, Hindi, or Punjabi.
                   </p>
                 </div>
-              </div>
-            </div>
+              </article>
+            </section>
           )}
         </main>
 
         <footer className="cp-footer">
           <div className="footer-left">
-            <svg width="64" height="16" viewBox="0 0 70 18">
+            <svg width="64" height="16" viewBox="0 0 70 18" aria-hidden="true">
               <path
                 className="ecg-anim"
                 d="M2 11h14l5-8 6 13 6-10 5 5h30"

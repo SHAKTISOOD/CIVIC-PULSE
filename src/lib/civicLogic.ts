@@ -1,5 +1,6 @@
 export type HazardCategory = 'Road' | 'Electrical' | 'Drainage' | 'Sanitation';
 export type SeverityTier = 'CRITICAL' | 'HIGH' | 'MODERATE';
+export type UrgencyLevel = 'moderate' | 'high' | 'critical';
 export type UiLang = 'en' | 'hi' | 'pa';
 export type UserRole = 'citizen' | 'officer';
 export type InputMode = 'photo' | 'voice' | 'text';
@@ -232,12 +233,12 @@ export const TOUR_STEPS = [
     text: 'CivicPulse automatically captures your live GPS and reverse-geocodes your street & municipality—or click the GeoMap to drop a pin anywhere.',
   },
   {
-    title: '2. Multimodal Hazard Capture',
-    text: 'Upload or snap a live photo (auto-compressed with privacy blur & EXIF GPS lock), or speak in English, Hindi, or Punjabi.',
+    title: '2. Unified Photo, Voice & Hazard Composer',
+    text: 'Select a hazard category and urgency, upload or snap a live photo (auto-compressed with privacy blur & EXIF GPS lock), or speak in English, Hindi, or Punjabi.',
   },
   {
-    title: '3. Live Gemini Vision AI & Backend Sync',
-    text: 'Inspect severity (1–100), confidence meter, estimated INR repair cost, and dispatch directly to the server-backed municipal registry.',
+    title: '3. Instant Smart Triage & Live Registry Dispatch',
+    text: 'Severity (1–100), SLA window, estimated INR repair cost, and trilingual grievance letter update in real time—submit directly to the municipal registry.',
   },
   {
     title: '4. Officer Field Verification',
@@ -542,3 +543,246 @@ export function seedTicketsNear(
     },
   ];
 }
+
+export interface SmartTriageInput {
+  category: HazardCategory;
+  urgency: UrgencyLevel;
+  notes: string;
+  ward: string;
+  city: string;
+  hasPhoto: boolean;
+  depts?: Record<HazardCategory, DeptInfo>;
+  id?: string;
+}
+
+interface CategoryProfile {
+  defaultSub: string;
+  rootCause: string;
+  safetyRisks: string[];
+  recommendedFix: string;
+  resources: string[];
+  baseCost: number;
+  baseAffected: number;
+  linkedHazards: string[];
+  catWeight: number;
+}
+
+const CATEGORY_PROFILES: Record<HazardCategory, CategoryProfile> = {
+  Road: {
+    defaultSub: 'Deep Asphalt Pothole',
+    rootCause:
+      'Sub-base water ingress and heavy axle fatigue causing structural pavement collapse.',
+    safetyRisks: [
+      'High risk of two-wheeler night crash.',
+      'Sudden lane swerving on arterial road.',
+      'Rapid crater expansion during rain.',
+    ],
+    recommendedFix:
+      'Saw-cut edges, compact aggregate base, and apply hot-mix asphalt patch.',
+    resources: [
+      '1 – 2 PWD Road Crews',
+      '1 JCB & Vibratory Roller',
+      'Hot-Mix Asphalt & Traffic Cones',
+    ],
+    baseCost: 18500,
+    baseAffected: 420,
+    linkedHazards: ['Faded zebra crossing nearby'],
+    catWeight: 3,
+  },
+  Electrical: {
+    defaultSub: 'Exposed Live LT Feeder Wire',
+    rootCause:
+      'Insulation degradation and wind/load tension exposing energized overhead distribution line.',
+    safetyRisks: [
+      'Immediate electrocution risk to pedestrians & commuters.',
+      'Arc-flash and fire hazard near street poles.',
+      'Heightened ground-fault danger during wet conditions.',
+    ],
+    recommendedFix:
+      'Isolate feeder supply immediately, insulate or replace damaged span, and tension-check pole insulators.',
+    resources: [
+      '1 Emergency Lineman Squad',
+      'Insulated Bucket Truck & PPE',
+      'Feeder Shutdown & Safety Cordon',
+    ],
+    baseCost: 11500,
+    baseAffected: 580,
+    linkedHazards: ['Low-clearance pole bracket stress'],
+    catWeight: 6,
+  },
+  Drainage: {
+    defaultSub: 'Severe Urban Waterlogging',
+    rootCause:
+      'Silt buildup and plastic debris choking stormwater gully grates and outfall culvert.',
+    safetyRisks: [
+      'Submerged road defects hidden from vehicles.',
+      'Pedestrian slip and vector-borne health hazard.',
+      'Traffic bottleneck along corridor during peak hours.',
+    ],
+    recommendedFix:
+      'Deploy super-sucker desilting jetter, clear gully grates, and flush stormwater outfall line.',
+    resources: [
+      '1 Municipal Drainage Squad',
+      'Super-Sucker Jetting Truck',
+      'Gully Grate Replacement Kit',
+    ],
+    baseCost: 14200,
+    baseAffected: 360,
+    linkedHazards: ['Standing rainwater accelerating asphalt wear'],
+    catWeight: 2,
+  },
+  Sanitation: {
+    defaultSub: 'Overflowing Solid Waste Dump',
+    rootCause:
+      'Missed secondary collection cycle causing mixed municipal waste spillover onto public right-of-way.',
+    safetyRisks: [
+      'Foul odor and vector breeding near residential/market area.',
+      'Stray animal congestion encroaching onto road lane.',
+      'Leachate runoff contaminating roadside storm drains.',
+    ],
+    recommendedFix:
+      'Dispatch mechanical loader and tipper fleet, sanitize pad with lime/disinfectant, and restore bin schedule.',
+    resources: [
+      '1 Swachh Sanitation Crew',
+      'Compactor Tipper & Bobcat Loader',
+      'Disinfectant & Odor Neutralizer',
+    ],
+    baseCost: 8400,
+    baseAffected: 290,
+    linkedHazards: ['Blocked roadside footpath access'],
+    catWeight: 0,
+  },
+};
+
+function inferSubCategory(category: HazardCategory, notes: string, fallback: string): string {
+  const n = notes.toLowerCase();
+  if (!n) return fallback;
+
+  if (category === 'Road') {
+    if (/manhole|cover|lid/.test(n)) return 'Uncovered Road Manhole';
+    if (/sinkhole|collapse|caved|cave-in/.test(n)) return 'Road Surface Collapse';
+    if (/crack|broken|damaged|uneven/.test(n)) return 'Damaged Carriageway Surface';
+    if (/pothole|crater|pit/.test(n)) return 'Deep Asphalt Pothole';
+  }
+  if (category === 'Electrical') {
+    if (/transformer|blast|smoke/.test(n)) return 'Faulty Distribution Transformer';
+    if (/pole|leaning|tilt|fallen/.test(n)) return 'Leaning Utility Pole & Cables';
+    if (/streetlight|street light|lamp|dark|bulb/.test(n)) return 'Streetlight Corridor Outage';
+    if (/spark|live|wire|cable|shock/.test(n)) return 'Exposed Live LT Feeder Wire';
+  }
+  if (category === 'Drainage') {
+    if (/sewage|sewer|gutter|foul/.test(n)) return 'Overflowing Sewer Line';
+    if (/flood|submerged|knee|waist|waterlog/.test(n)) return 'Severe Urban Waterlogging';
+    if (/clog|blocked|choked|grate|gully/.test(n)) return 'Clogged Storm Gully Grate';
+  }
+  if (category === 'Sanitation') {
+    if (/dead|animal|bio|medical|hospital/.test(n)) return 'Bio-Hazard Waste Accumulation';
+    if (/burn|fire|smoke/.test(n)) return 'Open Waste Burning Hazard';
+    if (/bin|dustbin|container|overflow/.test(n)) return 'Overflowing Municipal Bin';
+  }
+  return fallback;
+}
+
+export function computeSmartTriage(input: SmartTriageInput): TriageAnalysis {
+  const profile = CATEGORY_PROFILES[input.category] || CATEGORY_PROFILES.Road;
+  const deptMap = input.depts || DEFAULT_DEPTS;
+  const dept = deptMap[input.category] || DEFAULT_DEPTS.Road;
+  const trimmedNotes = input.notes.trim();
+
+  const urgencyBase: Record<UrgencyLevel, number> = {
+    moderate: 58,
+    high: 78,
+    critical: 90,
+  };
+
+  let score = urgencyBase[input.urgency] + profile.catWeight;
+  const factors: string[] = [
+    `Urgency Baseline (+${urgencyBase[input.urgency]})`,
+    `${input.category} Risk Weight (+${profile.catWeight})`,
+  ];
+
+  const hasLifeSafety =
+    /spark|live wire|electrocution|fire|collapse|gas leak|accident|injury|open manhole|blast|shock/i.test(
+      trimmedNotes
+    );
+  const hasSensitiveZone =
+    /school|hospital|clinic|children|elderly|highway|main road|market|crossing|bus stop|metro/i.test(
+      trimmedNotes
+    );
+  const hasEscalationTrigger =
+    /rain|flood|night|dark|days|week|blocked|overflow|urgent|emergency|deep/i.test(
+      trimmedNotes
+    );
+
+  if (hasLifeSafety) {
+    score += 7;
+    factors.push('Life-Safety Trigger (+7)');
+  }
+  if (hasSensitiveZone) {
+    score += 5;
+    factors.push('High-Footfall Zone (+5)');
+  }
+  if (hasEscalationTrigger) {
+    score += 3;
+    factors.push('Active Escalation Risk (+3)');
+  }
+  if (input.hasPhoto) {
+    factors.push('Visual Evidence Verified');
+  }
+
+  const severity = Math.min(99, Math.max(35, Math.round(score)));
+  const tier: SeverityTier =
+    severity >= 85 ? 'CRITICAL' : severity >= 70 ? 'HIGH' : 'MODERATE';
+
+  const sla =
+    input.category === 'Electrical' && severity >= 85
+      ? '2 – 4 Hours (Emergency)'
+      : severity >= 85
+        ? '12 – 24 Hours'
+        : severity >= 70
+          ? '24 – 48 Hours'
+          : '48 – 72 Hours';
+
+  const confidence = Math.min(
+    99,
+    88 + (input.hasPhoto ? 6 : 0) + (trimmedNotes.length >= 12 ? 4 : 0)
+  );
+
+  const urgencyMultiplier =
+    input.urgency === 'critical' ? 1.25 : input.urgency === 'high' ? 1.0 : 0.75;
+  const estimatedCost = Math.round((profile.baseCost * urgencyMultiplier) / 100) * 100;
+  const affectedPeople = Math.round(
+    profile.baseAffected * urgencyMultiplier * (hasSensitiveZone ? 1.3 : 1)
+  );
+
+  const subCategory = inferSubCategory(input.category, trimmedNotes, profile.defaultSub);
+
+  const safetyRisks = [...profile.safetyRisks];
+  if (hasSensitiveZone) {
+    safetyRisks[2] = `Elevated impact near sensitive/high-footfall zone in ${input.ward || 'locality'}.`;
+  }
+
+  return {
+    id: input.id || 'CP-2026-1208-001',
+    tt: '0.2',
+    is_valid_civic_issue: true,
+    category: input.category,
+    sub_category: subCategory,
+    severity,
+    tier,
+    confidence,
+    department: dept.name,
+    SLA: sla,
+    root_cause: trimmedNotes
+      ? `${profile.rootCause} Citizen report: "${trimmedNotes.slice(0, 120)}".`
+      : profile.rootCause,
+    safety_risks: safetyRisks,
+    recommended_fix: profile.recommendedFix,
+    resources: profile.resources,
+    estimated_cost_inr: estimatedCost,
+    affected_people_estimate: affectedPeople,
+    score_factors: factors.join(' • '),
+    linked_hazards: profile.linkedHazards,
+  };
+}
+

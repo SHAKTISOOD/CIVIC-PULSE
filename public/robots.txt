@@ -1,0 +1,7 @@
+# SEO: Robots exclusion rules for CivicPulse AI
+# Replace https://civicpulse.app with your final production domain before submitting to Search Console.
+User-agent: *
+Allow: /
+Disallow: /api/
+
+Sitemap: https://civicpulse.app/sitemap.xml

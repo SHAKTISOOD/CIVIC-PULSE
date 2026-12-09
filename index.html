@@ -1,26 +1,64 @@
 <!doctype html>
-<html lang="en" data-theme="light">
+<html lang="en-IN" data-theme="light">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#0a1c4a" />
-    <title>CivicPulse AI — Multimodal Civic Triage &amp; Municipal Escalation Engine</title>
+    <!-- SEO: Keyword-optimized title (57 chars) and meta description (155 chars) -->
+    <title>CivicPulse AI – Civic Hazard Reporting &amp; Municipal Triage</title>
     <meta
       name="description"
-      content="Multimodal Civic Triage &amp; Municipal Escalation Engine — turn a photo or voice report into structured Gemini AI hazard analysis and municipal dispatch."
+      content="Report road potholes, live wires, waterlogging, and sanitation hazards with GPS GeoMap pinning, instant severity triage, and trilingual municipal dispatch."
     />
-    <meta property="og:title" content="CivicPulse AI — Multimodal Civic Triage &amp; Municipal Escalation Engine" />
+    <!-- SEO: Indexing directives, author, and canonical URL (dynamically synced in SPA) -->
+    <meta
+      name="robots"
+      content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1"
+    />
+    <meta name="author" content="CivicPulse AI" />
+    <link rel="canonical" href="https://civicpulse.app/" />
+    <!-- SEO: Web App Manifest & crawlable SVG favicon -->
+    <link rel="manifest" href="/manifest.json" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!-- SEO: Open Graph social metadata -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="CivicPulse AI" />
+    <meta property="og:locale" content="en_IN" />
+    <meta property="og:url" content="https://civicpulse.app/" />
+    <meta
+      property="og:title"
+      content="CivicPulse AI – Civic Hazard Reporting &amp; Municipal Triage"
+    />
     <meta
       property="og:description"
-      content="Turn a photo or voice into action — for a safer, cleaner and smarter city."
+      content="Report road potholes, live wires, waterlogging, and sanitation hazards with GPS GeoMap pinning, instant severity triage, and trilingual municipal dispatch."
     />
-    <meta property="og:type" content="website" />
+    <meta property="og:image" content="https://civicpulse.app/og-card.svg" />
+    <meta
+      property="og:image:alt"
+      content="CivicPulse AI civic hazard reporting dashboard with GeoMap pinning and municipal triage"
+    />
+    <!-- SEO: Twitter / X Card metadata -->
     <meta name="twitter:card" content="summary_large_image" />
-    <link
-      rel="icon"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230a1c4a'/%3E%3Cpath d='M8 38h10l6-18 8 28 6-14h18' fill='none' stroke='%23f97316' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"
+    <meta
+      name="twitter:title"
+      content="CivicPulse AI – Civic Hazard Reporting &amp; Municipal Triage"
     />
+    <meta
+      name="twitter:description"
+      content="Report road potholes, live wires, waterlogging, and sanitation hazards with GPS GeoMap pinning, instant severity triage, and trilingual municipal dispatch."
+    />
+    <meta name="twitter:image" content="https://civicpulse.app/og-card.svg" />
+    <meta
+      name="twitter:image:alt"
+      content="CivicPulse AI civic hazard reporting dashboard"
+    />
+    <!-- SEO: Performance resource hints (preconnect & dns-prefetch) -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="preconnect" href="https://unpkg.com" crossorigin />
+    <link rel="dns-prefetch" href="https://cdnjs.cloudflare.com" />
+    <link rel="dns-prefetch" href="https://tile.openstreetmap.org" />
     <link
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;600;700&display=swap"
       rel="stylesheet"
@@ -30,13 +68,111 @@
       href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
       crossorigin=""
     />
-    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <!-- SEO: Defer non-render-blocking scripts to improve LCP and Core Web Vitals while preserving execution order before main.tsx -->
+    <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+    <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <!-- SEO: Schema.org JSON-LD structured data (Organization, WebSite, WebApplication, BreadcrumbList, FAQPage) -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "https://civicpulse.app/#organization",
+            "name": "CivicPulse AI",
+            "url": "https://civicpulse.app/",
+            "logo": "https://civicpulse.app/favicon.svg",
+            "description": "Multimodal civic hazard reporting and municipal escalation platform for safer, cleaner, and smarter cities.",
+            "areaServed": {
+              "@type": "Country",
+              "name": "India"
+            }
+          },
+          {
+            "@type": "WebSite",
+            "@id": "https://civicpulse.app/#website",
+            "url": "https://civicpulse.app/",
+            "name": "CivicPulse AI",
+            "description": "Civic hazard reporting, GeoMap pinpointing, and municipal grievance tracking portal.",
+            "inLanguage": ["en-IN", "hi-IN", "pa-IN"],
+            "publisher": {
+              "@id": "https://civicpulse.app/#organization"
+            }
+          },
+          {
+            "@type": "WebApplication",
+            "@id": "https://civicpulse.app/#webapp",
+            "name": "CivicPulse AI",
+            "url": "https://civicpulse.app/",
+            "applicationCategory": "GovernmentApplication",
+            "operatingSystem": "Web, Android, iOS",
+            "inLanguage": ["en-IN", "hi-IN", "pa-IN"],
+            "description": "Report potholes, live electrical wires, waterlogging, and sanitation issues with GPS GeoMap pinning, severity scoring, and trilingual municipal dispatch.",
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "INR"
+            },
+            "featureList": [
+              "Automatic GPS GeoMap hazard pinpointing and reverse geocoding",
+              "Photo upload with automatic privacy blur and EXIF GPS verification",
+              "Multilingual voice and text complaint reporting in English, Hindi, and Punjabi",
+              "Real-time municipal escalation ledger with SLA countdown tracking",
+              "Offline-first IndexedDB queuing and PDF+QR grievance dossier export"
+            ],
+            "provider": {
+              "@id": "https://civicpulse.app/#organization"
+            }
+          },
+          {
+            "@type": "BreadcrumbList",
+            "@id": "https://civicpulse.app/#breadcrumb",
+            "itemListElement": [
+              {
+                "@type": "ListItem",
+                "position": 1,
+                "name": "CivicPulse AI Home",
+                "item": "https://civicpulse.app/"
+              }
+            ]
+          },
+          {
+            "@type": "FAQPage",
+            "@id": "https://civicpulse.app/#faq",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "How does CivicPulse AI pinpoint the exact hazard location?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "CivicPulse automatically captures device GPS coordinates, centers the interactive GeoMap, and reverse-geocodes your street, ward, and municipality. You can also drag the pin directly on the map."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can citizens report hazards with photos, voice, or offline access?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Citizens can upload or capture compressed hazard photos with optional face and license-plate privacy blur, dictate complaints in English, Hindi, or Punjabi, and submit even offline via IndexedDB queuing."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How can I track my municipal complaint after dispatch?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Every submitted hazard receives a unique Incident ID (such as CP-2026-1208-001) that you can search in the Public Complaint Tracker to view SLA countdown timers, escalation levels, and resolution proof."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
-

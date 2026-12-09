@@ -1,0 +1,21 @@
+{
+  "name": "CivicPulse AI – Civic Hazard Reporting & Municipal Triage",
+  "short_name": "CivicPulse AI",
+  "description": "Report road potholes, live wires, waterlogging, and sanitation hazards with GPS GeoMap pinning, instant severity triage, and trilingual municipal dispatch.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#06112b",
+  "theme_color": "#0a1c4a",
+  "lang": "en-IN",
+  "categories": ["government", "utilities", "productivity"],
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

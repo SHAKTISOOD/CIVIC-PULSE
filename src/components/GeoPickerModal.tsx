@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   reverseGeocodeLocation,
   type LeafletMap,
@@ -78,16 +79,6 @@ export function GeoPickerModal({
     return () => clearTimeout(timer);
   }, [open, initialLat, initialLng]);
 
-  useEffect(() => {
-    return () => {
-      mapRef.current?.remove();
-      mapRef.current = null;
-      markerRef.current = null;
-    };
-  }, []);
-
-  if (!open) return null;
-
   const handleUseLiveGps = () => {
     if (!navigator.geolocation) {
       onToast('GPS permission unavailable', true);
@@ -105,49 +96,78 @@ export function GeoPickerModal({
     );
   };
 
+  useEffect(() => {
+    return () => {
+      mapRef.current?.remove();
+      mapRef.current = null;
+      markerRef.current = null;
+    };
+  }, []);
+
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="GeoMap Pinpoint Picker">
-      <div className="modal-card">
-        <div className="flex justify-between items-center">
-          <h3 className="text-[15px] font-extrabold m-0">
-            🗺️ GeoMap Pinpoint &amp; Live GPS Lock
-          </h3>
-          <button
-            type="button"
-            aria-label="Close GeoMap picker"
-            className="text-lg text-slate-400"
-            onClick={onClose}
+    <AnimatePresence>
+      {open ? (
+        <motion.div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="GeoMap Pinpoint Picker"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.18 }}
+          onClick={onClose}
+        >
+          <motion.div
+            className="modal-card"
+            initial={{ opacity: 0, y: 18, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 12, scale: 0.96 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+            onClick={(e) => e.stopPropagation()}
           >
-            ✕
-          </button>
-        </div>
-        <p className="text-[11.5px] text-slate-300 m-0">
-          Click anywhere on the GeoMap or drag the marker to fine-tune the exact hazard coordinates.
-        </p>
-        <div className="picker-map-wrap">
-          <div ref={mapElRef} className="leaflet-container-box" />
-        </div>
-        <div className="bg-[#071229] border border-white/15 rounded-lg p-2.5 text-[11.5px]">
-          <div>
-            <b>Detected Address:</b> <span>{addrLabel}</span>
-          </div>
-          <div className="mono text-sky-400 mt-1">
-            {pendingLat.toFixed(5)}° N, {pendingLng.toFixed(5)}° E
-          </div>
-        </div>
-        <div className="flex gap-2 justify-between flex-wrap">
-          <button type="button" className="act-btn px-3" onClick={handleUseLiveGps}>
-            📡 Use My Live GPS
-          </button>
-          <button
-            type="button"
-            className="analyze-btn analyze-btn-sm"
-            onClick={() => onConfirm(pendingLat, pendingLng)}
-          >
-            Confirm GeoMap Pin ✓
-          </button>
-        </div>
-      </div>
-    </div>
+            <div className="flex justify-between items-center">
+              <h3 className="text-[15px] font-extrabold m-0">
+                🗺️ GeoMap Pinpoint &amp; Live GPS Lock
+              </h3>
+              <button
+                type="button"
+                aria-label="Close GeoMap picker"
+                className="text-lg text-slate-400 hover:text-white transition-colors"
+                onClick={onClose}
+              >
+                ✕
+              </button>
+            </div>
+            <p className="text-[11.5px] text-slate-300 m-0">
+              Click anywhere on the GeoMap or drag the marker to fine-tune the exact hazard coordinates.
+            </p>
+            <div className="picker-map-wrap">
+              <div ref={mapElRef} className="leaflet-container-box" />
+            </div>
+            <div className="bg-[#071229] border border-white/15 rounded-lg p-2.5 text-[11.5px]">
+              <div>
+                <b>Detected Address:</b> <span>{addrLabel}</span>
+              </div>
+              <div className="mono text-sky-400 mt-1">
+                {pendingLat.toFixed(5)}° N, {pendingLng.toFixed(5)}° E
+              </div>
+            </div>
+            <div className="flex gap-2 justify-between flex-wrap">
+              <button type="button" className="act-btn px-3" onClick={handleUseLiveGps}>
+                📡 Use My Live GPS
+              </button>
+              <button
+                type="button"
+                className="analyze-btn analyze-btn-sm"
+                onClick={() => onConfirm(pendingLat, pendingLng)}
+              >
+                Confirm GeoMap Pin ✓
+              </button>
+            </div>
+          </motion.div>
+        </motion.div>
+      ) : null}
+    </AnimatePresence>
   );
 }
